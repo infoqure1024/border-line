@@ -1,0 +1,302 @@
+:root {
+  --ink: #22313f;
+  --paper: #f6f4ee;
+  --sea: #d3e9f5;
+  --coast: #7d8a94;
+  --pen: #c8102e;
+  --selected: #0b5c8a;
+  color: var(--ink);
+  font-family: 'Hiragino Maru Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Noto Sans JP', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--paper);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ボタン */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 8px max(12px, env(safe-area-inset-left));
+}
+
+#places {
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 4px 14px;
+  border: 2px solid #b9c2c9;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #f0a000;
+  outline-offset: 2px;
+}
+
+button[aria-pressed='true'],
+button.primary {
+  border-color: var(--selected);
+  background: var(--selected);
+  color: #fff;
+}
+
+button.danger {
+  border-color: var(--pen);
+  color: var(--pen);
+}
+
+button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+rt {
+  font-size: 0.6rem;
+  font-weight: 400;
+}
+
+/* 地図 */
+main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--sea);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+#map[data-tool='erase'] {
+  cursor: none;
+}
+#map[data-tool='name'] {
+  cursor: text;
+}
+#map[data-tool='name'] .label {
+  cursor: move;
+}
+#map[data-tool='move'] {
+  cursor: grab;
+}
+
+.land path {
+  fill: #fff;
+  fill-rule: evenodd;
+  stroke: var(--coast);
+  stroke-linejoin: round;
+}
+
+.strokes path {
+  fill: none;
+  stroke: var(--pen);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.label text {
+  fill: var(--ink);
+  stroke: #fff;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 16px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.label rect {
+  fill: transparent;
+}
+
+.eraser {
+  fill: rgb(255 255 255 / 0.6);
+  stroke: var(--ink);
+  stroke-width: 1.5px;
+  pointer-events: none;
+}
+
+#notice {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 8px 8px 16px;
+  border: 2px solid #c98500;
+  border-radius: 12px;
+  background: #fff6dd;
+  transform: translateX(-50%);
+}
+
+#notice p {
+  margin: 0;
+  line-height: 1.8;
+}
+
+/* 入力と確認 */
+dialog {
+  width: min(440px, calc(100vw - 32px));
+  /* 画面のキーボードに隠れないよう、上のほうに出す */
+  margin-top: 12dvh;
+  padding: 20px;
+  border: 0;
+  border-radius: 16px;
+  color: inherit;
+  box-shadow: 0 8px 40px rgb(0 0 0 / 0.3);
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(20 40 55 / 0.4);
+}
+
+dialog h1 {
+  margin: 0 0 12px;
+  font-size: 1.25rem;
+}
+
+dialog input {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 2px solid #8b98a2;
+  border-radius: 10px;
+  color: inherit;
+  font: inherit;
+  font-size: 1.25rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#name-count {
+  margin: 6px 0 0;
+  text-align: right;
+}
+
+#name-count.over {
+  color: var(--pen);
+  font-weight: 700;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+@page {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto;
+    background: none;
+  }
+  body {
+    display: block;
+  }
+  .bar,
+  #notice,
+  .eraser,
+  dialog {
+    display: none !important;
+  }
+  main {
+    position: static;
+  }
+  /* viewBox が画面と同じ縦横比なので、見えている範囲がそのまま紙に収まる */
+  #map {
+    position: static;
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 185mm;
+    background: none;
+  }
+  .sea {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
