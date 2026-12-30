@@ -1,7 +1,7 @@
 :root {
   --ink: #22313f;
   --paper: #f6f4ee;
-  --sea: #d3e9f5;
+  --outside: #dedad0;
   --coast: #7d8a94;
   --pen: #c8102e;
   --selected: #0b5c8a;
@@ -131,7 +131,8 @@ main {
   inset: 0;
   width: 100%;
   height: 100%;
-  background: var(--sea);
+  /* 地図の外。海と見分けられる色にする */
+  background: var(--outside);
   touch-action: none;
   cursor: crosshair;
 }
@@ -290,9 +291,11 @@ dialog input {
   #map {
     position: static;
     display: block;
-    width: 100%;
+    /* 縦横の比を画面と同じに保ったまま紙に収める。比がずれると見えない範囲まで出てしまう */
+    width: min(100%, calc(185mm * var(--ratio)));
     height: auto;
-    max-height: 185mm;
+    aspect-ratio: var(--ratio);
+    margin: 0 auto;
     background: none;
   }
   .sea {

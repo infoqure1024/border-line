@@ -8,6 +8,9 @@ class MemoryStore implements Store {
   getItem(key: string) {
     return this.data.get(key) ?? null;
   }
+  removeItem(key: string) {
+    this.data.delete(key);
+  }
   setItem(key: string, value: string) {
     if (this.full) throw new Error('QuotaExceededError');
     this.data.set(key, value);
@@ -42,6 +45,15 @@ test.each([
   save(store, doc);
   const backups = [...store.data].filter(([key]) => key !== STORAGE_KEY);
   expect(backups.map(([, value]) => value)).toEqual([raw]);
+});
+
+test('壊れたデータの控えは、開き直しても増えない', () => {
+  const store = new MemoryStore();
+  store.setItem(STORAGE_KEY, '{こわれた');
+  load(store);
+  expect(load(store)).toEqual({ doc: EMPTY, status: 'empty' });
+  load(store);
+  expect([...store.data.values()]).toEqual(['{こわれた']);
 });
 
 test('壊れたデータを残せないときは、元のデータに触らない', () => {

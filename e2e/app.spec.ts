@@ -292,3 +292,91 @@ test('外部と通信せず、ファイルを直接開いても動く', async ({
   expect(requests.filter((url) => /^https?:/.test(url))).toEqual([]);
   expect(fileURLToPath(page.url())).toContain('index.html');
 });
+
+test('縦向きの画面でも、見えている範囲だけを印刷する', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await tool(page, 'アジア');
+  const [, , width, height] = (await page.locator('#map').getAttribute('viewBox'))!.split(' ').map(Number);
+  await page.emulateMedia({ media: 'print' });
+  const box = (await page.locator('#map').boundingBox())!;
+  expect(box.width / box.height).toBeCloseTo(width! / height!, 2);
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+});
+
+test('地図の外側には、線も名前も書けない', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 600 });
+  await tool(page, '世界');
+  const sea = (await page.locator('.sea').boundingBox())!;
+  expect(sea.x).toBeGreaterThan(200);
+  await drag(page, [[20, 200], [150, 400]]);
+  await expect(strokes(page)).toHaveCount(0);
+  await tool(page, '名前を書く');
+  await page.mouse.click(1580, 300);
+  await expect(page.locator('#name-dialog')).toBeHidden();
+  await tool(page, '線を引く');
+  await drag(page, [[sea.x + 100, 300], [sea.x - 100, 300], [sea.x - 100, 350], [sea.x + 100, 350]]);
+  const line = (await strokes(page).boundingBox())!;
+  expect(Math.abs(line.x - sea.x)).toBeLessThan(3);
+  expect(Math.abs(line.width - 100)).toBeLessThan(5);
+  expect(line.height).toBeLessThan(4); // 線の太さ3pxの分
+});
+
+test('消した場所をもう一度こすっても、もどす回数は増えない', async ({ page }) => {
+  await drag(page, [[400, 300], [700, 330]]);
+  await tool(page, '消しゴム');
+  for (let i = 0; i < 6; i++) await page.mouse.click(553, 315);
+  await expect(strokes(page)).toHaveCount(2);
+  await tool(page, '元にもどす');
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+const storeElsewhere = (page: Page, text: string) =>
+  page.evaluate((text) => {
+    localStorage.setItem('border-line', JSON.stringify({
+      version: 1, strokes: [], labels: [{ id: 'other', x: 700, y: 400, text }],
+    }));
+  }, text);
+
+test('「戻る」で表示された古い画面は、最新の内容に合わせる', async ({ page }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  await storeElsewhere(page, 'タイ');
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(labels(page)).toHaveText(['タイ']);
+  await expect(strokes(page)).toHaveCount(0);
+});
+
+test('画面にもどっても、変わっていなければ「元にもどす」は残る', async ({ page }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await tool(page, '元にもどす');
+  await expect(strokes(page)).toHaveCount(0);
+});
+
+test('保存できていない内容は、別のタブの保存で消えない', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await drag(page, [[400, 300], [600, 300]]);
+  await writeName(other, [500, 400], 'タイ');
+  await expect(page.getByRole('status')).toContainText('そのままにしています');
+  await expect(strokes(page)).toHaveCount(1);
+  await expect(labels(page)).toHaveCount(0);
+});
+
+test('入力中に別のタブで消された名前も、「できた」で登録される', async ({ page, context }) => {
+  await writeName(page, [500, 300], 'にほん');
+  const other = await context.newPage();
+  await other.goto('/');
+  await page.mouse.click(500, 300);
+  await tool(other, '全部消す');
+  await other.locator('#clear-dialog').getByRole('button', { name: '全部消す' }).click();
+  await expect(labels(page)).toHaveCount(0);
+  await page.getByRole('textbox', { name: '国の名前' }).fill('日本');
+  await page.getByRole('button', { name: 'できた' }).click();
+  await expect(labels(page)).toHaveText(['日本']);
+});

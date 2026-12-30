@@ -24,10 +24,15 @@ const pathData = (points: readonly Point[]) => 'M' + points.map((p) => p.join(' 
 /** 地図・線・名前を SVG に描く。線の太さと文字の大きさは、拡大しても画面上で同じに保つ */
 export class Renderer {
   readonly #svg: SVGSVGElement;
-  readonly #sea = create('rect', { class: 'sea', fill: '#d3e9f5' });
+  readonly #sea = create('rect', {
+    class: 'sea',
+    fill: '#d3e9f5',
+    width: map.width,
+    height: map.height,
+  });
   readonly #land = create('g', { class: 'land' });
   readonly #strokes = create('g', { class: 'strokes' });
-  readonly #world = create('g', {}, this.#land, this.#strokes);
+  readonly #world = create('g', {}, this.#sea, this.#land, this.#strokes);
   readonly #labels = create('g', { class: 'labels' });
   readonly #live = create('path', { class: 'live' });
   readonly #eraser = create('circle', { class: 'eraser', r: ERASER_RADIUS });
@@ -39,7 +44,7 @@ export class Renderer {
   constructor(svg: SVGSVGElement) {
     this.#svg = svg;
     this.#land.append(...map.land.map((d) => create('path', { d })));
-    svg.append(this.#sea, this.#world, this.#labels, this.#eraser);
+    svg.append(this.#world, this.#labels, this.#eraser);
     this.setEraser(null);
   }
 
@@ -47,8 +52,8 @@ export class Renderer {
     this.#view = view;
     this.#size = size;
     this.#svg.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`);
-    this.#sea.setAttribute('width', String(size.width));
-    this.#sea.setAttribute('height', String(size.height));
+    // 印刷のときに、画面と同じ縦横の比にするために使う
+    this.#svg.style.setProperty('--ratio', String(size.width / size.height));
     const [x, y] = toScreen(view, size, [0, 0]);
     this.#world.setAttribute('transform', `translate(${x} ${y}) scale(${view.scale})`);
     this.#land.setAttribute('stroke-width', String(COAST_WIDTH / view.scale));

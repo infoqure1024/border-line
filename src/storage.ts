@@ -1,6 +1,6 @@
 import { EMPTY, type Doc } from './model';
 
-export type Store = Pick<Storage, 'getItem' | 'setItem'>;
+export type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export const STORAGE_KEY = 'border-line';
 const VERSION = 1;
@@ -51,6 +51,8 @@ export function load(store: Store | null): { doc: Doc; status: LoadStatus } {
   if (doc) return { doc, status: 'ok' };
   try {
     store.setItem(`${STORAGE_KEY}-broken-${Date.now()}`, raw);
+    // 控えが残せたので、次に開くときは白紙から（控えが増えないようにする）
+    store.removeItem(STORAGE_KEY);
     return { doc: EMPTY, status: 'recovered' };
   } catch {
     return { doc: EMPTY, status: 'locked' };

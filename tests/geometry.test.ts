@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { erase, pathLength, smooth } from '../src/geometry';
+import { erase, exitPoint, pathLength, smooth } from '../src/geometry';
 import type { Point, Stroke } from '../src/model';
 
 test('なめらか化しても両端は動かない', () => {
@@ -60,4 +60,19 @@ test('線の端をなぞると短くなる', () => {
 
 test('線の長さ', () => {
   expect(pathLength([[0, 0], [3, 4], [3, 10]])).toBe(11);
+});
+
+test('一度消した場所をもう一度こすっても、何も変わらない', () => {
+  for (let i = 0; i < 200; i++) {
+    const at: Point = [50 + i * 0.0137, (i % 7) * 0.31];
+    const slope: Stroke = { id: 'a', points: [[0, 0.123], [100, (i % 5) * 1.77]] };
+    const radius = 0.5 + (i % 11) * 1.3;
+    const once = erase([slope], at, at, radius);
+    expect(erase(once, at, at, radius)).toBe(once);
+  }
+});
+
+test('地図から出る線は、端の位置で止まる', () => {
+  expect(exitPoint([90, 50], [110, 70], 100, 80)).toEqual([100, 60]);
+  expect(exitPoint([10, 10], [-10, -30], 100, 80)).toEqual([5, 0]);
 });

@@ -1,4 +1,4 @@
-import { erase, pathLength, smooth } from './geometry';
+import { erase, exitPoint, pathLength, smooth } from './geometry';
 import { attachGestures } from './gestures';
 import { History } from './history';
 import map from './map-data.json';
@@ -30,7 +30,9 @@ const store = (() => {
 })();
 
 const loaded = load(store);
-const canSave = loaded.status !== 'locked';
+let canSave = loaded.status !== 'locked';
+/** いまの地図が保存できていない */
+let isUnsaved = false;
 let history = new History(loaded.doc);
 
 const notice = $<HTMLElement>('#notice');
@@ -57,7 +59,8 @@ function showNotice(message: string, isSaveError = false) {
 notice.querySelector('button')!.addEventListener('click', () => (notice.hidden = true));
 
 function persist() {
-  if (canSave && save(store, history.present)) {
+  isUnsaved = !(canSave && save(store, history.present));
+  if (!isUnsaved) {
     if (noticeIsSaveError) notice.hidden = true;
   } else {
     showNotice('{保存|ほぞん}できませんでした。ページをとじると、かいたものが消えます。', true);
@@ -145,13 +148,15 @@ nameDialog.addEventListener('submit', (event) => {
   editing = null;
   if (!label) return;
   const { labels } = history.present;
+  // 入力中に別のタブで変わっていることがあるので、いまの地図から探し直す
+  const current = labels.find((l) => l.id === label.id);
   const text = cleanName(nameInput.value);
   if (choice === 'delete') {
-    commit({ labels: labels.filter((l) => l.id !== label.id) });
+    if (current) commit({ labels: labels.filter((l) => l !== current) });
   } else if (choice === 'ok' && text && text !== label.text) {
-    const changed = { ...label, text };
+    const changed = { ...(current ?? label), text };
     commit({
-      labels: label.text ? labels.map((l) => (l.id === label.id ? changed : l)) : [...labels, changed],
+      labels: current ? labels.map((l) => (l === current ? changed : l)) : [...labels, changed],
     });
   }
 });
@@ -164,27 +169,31 @@ interface Action {
   cancel(): void;
 }
 
-/** 線や名前が地図の外に出ないようにする */
-const onMap = (screen: Point): Point => {
-  const [x, y] = toMap(view, size, screen);
-  const inside = (value: number, max: number) =>
-    Math.round(Math.max(0, Math.min(max, value)) * 1000) / 1000;
-  return [inside(x, map.width), inside(y, map.height)];
-};
+const round = ([x, y]: Point): Point => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
+const isOnMap = ([x, y]: Point) => x >= 0 && x <= map.width && y >= 0 && y <= map.height;
+const nothing: Action = { move() {}, end() {}, cancel() {} };
 
 function drawLine(start: Point): Action {
-  const points = [onMap(start)];
+  const first = toMap(view, size, start);
+  if (!isOnMap(first)) return nothing;
+  const points = [round(first)];
+  let hasLeft = false;
   return {
     move(next) {
-      points.push(...next.map(onMap));
+      for (const screen of next) {
+        if (hasLeft) break;
+        const point = toMap(view, size, screen);
+        hasLeft = !isOnMap(point);
+        // 地図の外へ出たら、線は端で終わりにする
+        const last = points.at(-1)!;
+        points.push(round(hasLeft ? exitPoint(last, point, map.width, map.height) : point));
+      }
       renderer.setLive(points);
     },
     end() {
       renderer.setLive(null);
       if (pathLength(points) * view.scale < MIN_LINE) return;
-      const smoothed = smooth(points, 1 / view.scale).map(
-        ([x, y]): Point => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000],
-      );
+      const smoothed = smooth(points, 1 / view.scale).map(round);
       commit({ strokes: [...history.present.strokes, { id: newId(), points: smoothed }] });
     },
     cancel: () => renderer.setLive(null),
@@ -256,8 +265,11 @@ function writeName(start: Point, target: EventTarget | null): Action {
         if (label) commit({ labels: moved() });
         return;
       }
-      const [x, y] = onMap(start);
-      openNameDialog(label ?? { id: newId(), x, y, text: '' });
+      if (label) return openNameDialog(label);
+      const at = toMap(view, size, start);
+      if (!isOnMap(at)) return;
+      const [x, y] = round(at);
+      openNameDialog({ id: newId(), x, y, text: '' });
     },
     cancel: refresh,
   };
@@ -363,14 +375,34 @@ clearDialog.addEventListener('submit', (event) => {
   if ((event.submitter as HTMLButtonElement | null)?.value === 'clear') commit(EMPTY);
 });
 
-// 同じ地図を別のタブでも開いているとき、古い内容で上書きしないよう最新に合わせる
-window.addEventListener('storage', (event) => {
-  if (event.key !== STORAGE_KEY || event.newValue === null) return;
+// 別のタブや「戻る」で開いた画面が保存した地図に合わせ、古い内容で上書きしないようにする
+function syncWithStore() {
   const latest = load(store);
   if (latest.status !== 'ok') return;
+  if (JSON.stringify(latest.doc) === JSON.stringify(history.present)) return;
+  if (isUnsaved) {
+    // 保存できていない内容は、ここにしかないので置きかえない
+    showNotice(
+      '{別|べつ}の画面で地図が{変|か}わりました。この画面の地図は{保存|ほぞん}できていないので、そのままにしています。',
+      true,
+    );
+    return;
+  }
   cancelAction();
+  canSave = true;
   history = new History(latest.doc);
   refresh();
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key === STORAGE_KEY && event.newValue !== null) syncWithStore();
+});
+// 「戻る」で残っていた画面や、かくれていた画面には storage の知らせが届かないことがある
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) syncWithStore();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') syncWithStore();
 });
 
 setTool('line');

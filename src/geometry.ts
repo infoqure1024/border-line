@@ -75,6 +75,18 @@ function simplify(points: readonly Point[], tolerance: number): Point[] {
   return points.filter((_, i) => keep.has(i));
 }
 
+/** 地図の中の点 from から外の点 to へ進むとき、地図の端と交わる位置 */
+export function exitPoint(from: Point, to: Point, width: number, height: number): Point {
+  let t = 1;
+  [width, height].forEach((max, axis) => {
+    const a = from[axis]!;
+    const b = to[axis]!;
+    if (b < 0) t = Math.min(t, a / (a - b));
+    if (b > max) t = Math.min(t, (max - a) / (b - a));
+  });
+  return lerp(from, to, t);
+}
+
 /** 手ぶれを取る。unit は画面の 1px が地図上でどれだけの長さか */
 export function smooth(points: readonly Point[], unit: number): Point[] {
   if (points.length < 2) return [...points];
@@ -98,7 +110,8 @@ function erasedRange(p: Point, q: Point, a: Point, b: Point, radius: number) {
     else low += third;
   }
   const deepest = (low + high) / 2;
-  if (f(deepest) >= -1e-9 * radius) return null;
+  // 切った点は小数第4位で丸めるので、それより浅い重なりは触れていないとみなす
+  if (f(deepest) >= -1e-3) return null;
   const edge = (outer: number) => {
     if (f(outer) <= 0) return outer;
     let inside = deepest;
