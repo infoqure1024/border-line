@@ -39,32 +39,101 @@ function parse(raw: string): Doc | null {
   }
 }
 
-export function load(store: Store | null): { doc: Doc; status: LoadStatus } {
-  let raw: string | null = null;
-  try {
-    raw = store?.getItem(STORAGE_KEY) ?? null;
-  } catch {
-    // 読めない設定のブラウザ。保存するときに知らせる
-  }
-  if (!store || raw === null) return { doc: EMPTY, status: 'empty' };
-  const doc = parse(raw);
-  if (doc) return { doc, status: 'ok' };
-  try {
-    store.setItem(`${STORAGE_KEY}-broken-${Date.now()}`, raw);
-    // 控えが残せたので、次に開くときは白紙から（控えが増えないようにする）
-    store.removeItem(STORAGE_KEY);
-    return { doc: EMPTY, status: 'recovered' };
-  } catch {
-    return { doc: EMPTY, status: 'locked' };
-  }
-}
+const serialize = (doc: Doc) => JSON.stringify({ version: VERSION, ...doc });
 
-export function save(store: Store | null, doc: Doc): boolean {
-  if (!store) return false;
-  try {
-    store.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, ...doc }));
-    return true;
-  } catch {
-    return false;
+/** same: 変わっていない / changed: 別の画面が保存した地図がある / lost: 消えたか、壊れて読めない */
+export type Check = { kind: 'same' } | { kind: 'changed'; doc: Doc } | { kind: 'lost' };
+
+/**
+ * 保存場所とのやりとり。この画面が最後に読み書きした内容を覚えておき、
+ * 自分の知らない内容（別の画面の地図や壊れたデータ）は、控えを残してから上書きする
+ */
+export class MapStore {
+  readonly #store: Store | null;
+  /** この画面が最後に読み書きした内容 */
+  #known: string | null = null;
+  /** check() が最後に見つけた内容 */
+  #found: string | null = null;
+
+  constructor(store: Store | null) {
+    this.#store = store;
+  }
+
+  open(): { doc: Doc; status: LoadStatus } {
+    const raw = this.#read();
+    if (raw === null) return { doc: EMPTY, status: 'empty' };
+    const doc = parse(raw);
+    if (!doc) {
+      if (!this.#backUp(raw)) return { doc: EMPTY, status: 'locked' };
+      // 次に開くときは白紙から始め、控えが増えないようにする
+      this.#store?.removeItem(STORAGE_KEY);
+      return { doc: EMPTY, status: 'recovered' };
+    }
+    this.#known = raw;
+    return { doc, status: 'ok' };
+  }
+
+  save(doc: Doc): boolean {
+    if (!this.#store) return false;
+    const next = serialize(doc);
+    const current = this.#read();
+    const isForeign = current !== null && current !== this.#known && current !== next;
+    if (isForeign && !this.#backUp(current)) return false;
+    try {
+      this.#store.setItem(STORAGE_KEY, next);
+      this.#known = next;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 保存されている内容が、この画面の知らないうちに変わっていないか調べる */
+  check(): Check {
+    const raw = this.#read();
+    if (raw === this.#known) return { kind: 'same' };
+    const doc = raw === null ? null : parse(raw);
+    if (!doc) return { kind: 'lost' };
+    this.#found = raw;
+    return { kind: 'changed', doc };
+  }
+
+  /** check() で見つけた地図を、この画面の地図として受け入れる */
+  accept() {
+    this.#known = this.#found;
+  }
+
+  #read() {
+    try {
+      return this.#store?.getItem(STORAGE_KEY) ?? null;
+    } catch {
+      return null; // 読めない設定のブラウザ。保存するときに知らせる
+    }
+  }
+
+  /** 控えを残す。できなければ元のままにして false を返す */
+  #backUp(raw: string): boolean {
+    const store = this.#store!;
+    const key = `${STORAGE_KEY}-backup-${Date.now()}`;
+    try {
+      store.setItem(key, raw);
+      return true;
+    } catch {
+      // 二重に置く空きがない。写すのではなく移す
+    }
+    try {
+      // 同じ内容を書き直せるか試し、まったく書けない状態で消してしまうのを防ぐ
+      store.setItem(STORAGE_KEY, raw);
+      store.removeItem(STORAGE_KEY);
+    } catch {
+      return false;
+    }
+    try {
+      store.setItem(key, raw);
+      return true;
+    } catch {
+      store.setItem(STORAGE_KEY, raw);
+      return false;
+    }
   }
 }

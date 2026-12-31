@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import { EMPTY, type Doc } from '../src/model';
-import { load, save, STORAGE_KEY, type Store } from '../src/storage';
+import { MapStore, STORAGE_KEY, type Store } from '../src/storage';
 
+/** 文字数の上限がある保存場所 */
 class MemoryStore implements Store {
   data = new Map<string, string>();
-  full = false;
+  limit = Infinity;
   getItem(key: string) {
     return this.data.get(key) ?? null;
   }
@@ -12,24 +13,27 @@ class MemoryStore implements Store {
     this.data.delete(key);
   }
   setItem(key: string, value: string) {
-    if (this.full) throw new Error('QuotaExceededError');
+    let used = key.length + value.length;
+    for (const [k, v] of this.data) if (k !== key) used += k.length + v.length;
+    if (used > this.limit) throw new Error('QuotaExceededError');
     this.data.set(key, value);
+  }
+  get backups() {
+    return [...this.data].filter(([key]) => key !== STORAGE_KEY).map(([, value]) => value);
   }
 }
 
-const doc: Doc = {
-  strokes: [{ id: 's', points: [[1, 2], [3.25, 4.5]] }],
-  labels: [{ id: 'l', x: 10, y: 20, text: 'モンゴル' }],
-};
+const named = (text: string): Doc => ({ strokes: [], labels: [{ id: 'l', x: 10, y: 20, text }] });
+const doc: Doc = { ...named('モンゴル'), strokes: [{ id: 's', points: [[1, 2], [3.25, 4.5]] }] };
 
 test('保存した内容をそのまま読み込める', () => {
   const store = new MemoryStore();
-  expect(save(store, doc)).toBe(true);
-  expect(load(store)).toEqual({ doc, status: 'ok' });
+  expect(new MapStore(store).save(doc)).toBe(true);
+  expect(new MapStore(store).open()).toEqual({ doc, status: 'ok' });
 });
 
 test('初めてのときは白紙', () => {
-  expect(load(new MemoryStore())).toEqual({ doc: EMPTY, status: 'empty' });
+  expect(new MapStore(new MemoryStore()).open()).toEqual({ doc: EMPTY, status: 'empty' });
 });
 
 test.each([
@@ -38,36 +42,100 @@ test.each([
   ['null', 'null'],
   ['座標が数でない', JSON.stringify({ version: 1, strokes: [{ id: 'a', points: [[0, 'x']] }], labels: [] })],
   ['名前がない', JSON.stringify({ version: 1, strokes: [], labels: [{ id: 'a', x: 0, y: 0 }] })],
-])('壊れたデータ（%s）は別名で残して白紙で始める', (_, raw) => {
+])('壊れたデータ（%s）は別名で残して白紙で始める。控えは増えない', (_, raw) => {
   const store = new MemoryStore();
   store.setItem(STORAGE_KEY, raw);
-  expect(load(store)).toEqual({ doc: EMPTY, status: 'recovered' });
-  save(store, doc);
-  const backups = [...store.data].filter(([key]) => key !== STORAGE_KEY);
-  expect(backups.map(([, value]) => value)).toEqual([raw]);
+  const maps = new MapStore(store);
+  expect(maps.open()).toEqual({ doc: EMPTY, status: 'recovered' });
+  expect(new MapStore(store).open()).toEqual({ doc: EMPTY, status: 'empty' });
+  expect(maps.save(doc)).toBe(true);
+  expect(store.backups).toEqual([raw]);
 });
 
-test('壊れたデータの控えは、開き直しても増えない', () => {
+test('壊れたデータが大きく、控えをもう1つ作る空きがなくても、保存できる状態にもどる', () => {
   const store = new MemoryStore();
-  store.setItem(STORAGE_KEY, '{こわれた');
-  load(store);
-  expect(load(store)).toEqual({ doc: EMPTY, status: 'empty' });
-  load(store);
-  expect([...store.data.values()]).toEqual(['{こわれた']);
+  const raw = '{' + 'x'.repeat(3000);
+  store.limit = 5000;
+  store.setItem(STORAGE_KEY, raw);
+  const maps = new MapStore(store);
+  expect(maps.open().status).toBe('recovered');
+  expect(maps.save(doc)).toBe(true);
+  expect(store.backups).toEqual([raw]);
 });
 
-test('壊れたデータを残せないときは、元のデータに触らない', () => {
+test('壊れたデータを残せないときは元のデータに触らず、残せるようになったら保存できる', () => {
   const store = new MemoryStore();
   store.setItem(STORAGE_KEY, '{こわれた');
-  store.full = true;
-  expect(load(store)).toEqual({ doc: EMPTY, status: 'locked' });
-  expect(store.data.get(STORAGE_KEY)).toBe('{こわれた');
+  store.limit = 0;
+  const maps = new MapStore(store);
+  expect(maps.open()).toEqual({ doc: EMPTY, status: 'locked' });
+  expect(maps.save(doc)).toBe(false);
+  expect([...store.data]).toEqual([[STORAGE_KEY, '{こわれた']]);
+
+  // 元のデータはぎりぎり入るが、少し長い別名では入らない
+  store.limit = STORAGE_KEY.length + '{こわれた'.length;
+  expect(maps.save(doc)).toBe(false);
+  expect([...store.data]).toEqual([[STORAGE_KEY, '{こわれた']]);
+
+  store.limit = Infinity;
+  expect(maps.save(doc)).toBe(true);
+  expect(store.backups).toEqual(['{こわれた']);
 });
 
 test('保存できないときは false を返し、落ちない', () => {
   const store = new MemoryStore();
-  store.full = true;
-  expect(save(store, doc)).toBe(false);
-  expect(save(null, doc)).toBe(false);
-  expect(load(null)).toEqual({ doc: EMPTY, status: 'empty' });
+  store.limit = 0;
+  expect(new MapStore(store).save(doc)).toBe(false);
+  expect(new MapStore(null).save(doc)).toBe(false);
+  expect(new MapStore(null).open()).toEqual({ doc: EMPTY, status: 'empty' });
+  expect(new MapStore(null).check()).toEqual({ kind: 'same' });
+});
+
+test('保存に失敗した後も、自分の古い保存内容を「別の変更」とみなさない', () => {
+  const store = new MemoryStore();
+  const maps = new MapStore(store);
+  maps.save(named('古い'));
+  store.limit = 0;
+  expect(maps.save(named('新しい'))).toBe(false);
+  expect(maps.check()).toEqual({ kind: 'same' });
+});
+
+test('別のタブの地図を上書きするときは、控えを残す', () => {
+  const store = new MemoryStore();
+  const mine = new MapStore(store);
+  const other = new MapStore(store);
+  mine.save(named('自分'));
+  other.open();
+  other.save(named('別のタブ'));
+  const theirs = store.getItem(STORAGE_KEY);
+  expect(mine.check()).toEqual({ kind: 'changed', doc: named('別のタブ') });
+  expect(mine.save(named('自分2'))).toBe(true);
+  expect(store.backups).toEqual([theirs]);
+  // 自分の地図になった後は、控えを増やさない
+  mine.save(named('自分3'));
+  expect(store.backups).toHaveLength(1);
+});
+
+test('別のタブの地図を受け入れた後は、控えなしで保存する', () => {
+  const store = new MemoryStore();
+  const mine = new MapStore(store);
+  new MapStore(store).save(named('別のタブ'));
+  mine.check();
+  mine.accept();
+  expect(mine.check()).toEqual({ kind: 'same' });
+  expect(mine.save(doc)).toBe(true);
+  expect(store.backups).toEqual([]);
+});
+
+test('保存した地図が消えたり壊れたりしたことがわかる', () => {
+  const store = new MemoryStore();
+  const maps = new MapStore(store);
+  expect(maps.check()).toEqual({ kind: 'same' });
+  maps.save(doc);
+  store.removeItem(STORAGE_KEY);
+  expect(maps.check()).toEqual({ kind: 'lost' });
+  store.setItem(STORAGE_KEY, '{こわれた');
+  expect(maps.check()).toEqual({ kind: 'lost' });
+  expect(maps.save(doc)).toBe(true);
+  expect(store.backups).toEqual(['{こわれた']);
 });

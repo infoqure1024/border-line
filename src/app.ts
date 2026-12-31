@@ -4,7 +4,7 @@ import { History } from './history';
 import map from './map-data.json';
 import { EMPTY, newId, type Doc, type Label, type Point, type Stroke } from './model';
 import { ERASER_RADIUS, Renderer } from './renderer';
-import { load, save, STORAGE_KEY } from './storage';
+import { MapStore, STORAGE_KEY } from './storage';
 import { cleanName, countChars, MAX_NAME } from './text';
 import { clampView, fitBox, panBy, toMap, zoomAt, type Size, type View } from './viewport';
 
@@ -21,19 +21,20 @@ const renderer = new Renderer(svg);
 
 // ---- 保存 ----
 
-const store = (() => {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-})();
+const maps = new MapStore(
+  (() => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })(),
+);
 
-const loaded = load(store);
-let canSave = loaded.status !== 'locked';
+const loaded = maps.open();
 /** いまの地図が保存できていない */
 let isUnsaved = false;
-let history = new History(loaded.doc);
+const history = new History(loaded.doc);
 
 const notice = $<HTMLElement>('#notice');
 let noticeIsSaveError = false;
@@ -59,7 +60,7 @@ function showNotice(message: string, isSaveError = false) {
 notice.querySelector('button')!.addEventListener('click', () => (notice.hidden = true));
 
 function persist() {
-  isUnsaved = !(canSave && save(store, history.present));
+  isUnsaved = !maps.save(history.present);
   if (!isUnsaved) {
     if (noticeIsSaveError) notice.hidden = true;
   } else {
@@ -377,25 +378,38 @@ clearDialog.addEventListener('submit', (event) => {
 
 // 別のタブや「戻る」で開いた画面が保存した地図に合わせ、古い内容で上書きしないようにする
 function syncWithStore() {
-  const latest = load(store);
-  if (latest.status !== 'ok') return;
-  if (JSON.stringify(latest.doc) === JSON.stringify(history.present)) return;
-  if (isUnsaved) {
+  const { strokes, labels } = history.present;
+  const found = maps.check();
+  if (found.kind === 'lost') {
+    // 画面には地図があるのに保存データがない。閉じると消えてしまうので保存し直す
+    if (strokes.length + labels.length > 0) persist();
+    return;
+  }
+  if (found.kind === 'same') return;
+  const isSameMap = JSON.stringify(found.doc) === JSON.stringify({ strokes, labels });
+  if (isUnsaved && !isSameMap) {
     // 保存できていない内容は、ここにしかないので置きかえない
     showNotice(
-      '{別|べつ}の画面で地図が{変|か}わりました。この画面の地図は{保存|ほぞん}できていないので、そのままにしています。',
+      '{別|べつ}の画面で地図が{変|か}わりました。この画面の地図は{保存|ほぞん}できていません。ページをとじると、この画面でかいたものが消えます。',
       true,
     );
     return;
   }
+  maps.accept();
+  isUnsaved = false;
+  if (isSameMap) return;
   cancelAction();
-  canSave = true;
-  history = new History(latest.doc);
+  // 1回の操作として記録し、置きかわる前の地図に「元にもどす」でもどれるようにする
+  history.commit(found.doc);
   refresh();
 }
 
 window.addEventListener('storage', (event) => {
-  if (event.key === STORAGE_KEY && event.newValue !== null) syncWithStore();
+  // key が null のときは、保存場所がまるごと消された
+  if (event.key !== STORAGE_KEY && event.key !== null) return;
+  // 別のタブが控えを移す間、一瞬だけ消えて見えることがある。少し待ち、消えたままかを見る
+  if (event.newValue === null) setTimeout(syncWithStore, 300);
+  else syncWithStore();
 });
 // 「戻る」で残っていた画面や、かくれていた画面には storage の知らせが届かないことがある
 window.addEventListener('pageshow', (event) => {

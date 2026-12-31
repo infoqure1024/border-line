@@ -363,7 +363,7 @@ test('保存できていない内容は、別のタブの保存で消えない',
   });
   await drag(page, [[400, 300], [600, 300]]);
   await writeName(other, [500, 400], 'タイ');
-  await expect(page.getByRole('status')).toContainText('そのままにしています');
+  await expect(page.getByRole('status')).toContainText('別べつの画面で地図が変かわりました');
   await expect(strokes(page)).toHaveCount(1);
   await expect(labels(page)).toHaveCount(0);
 });
@@ -379,4 +379,95 @@ test('入力中に別のタブで消された名前も、「できた」で登�
   await page.getByRole('textbox', { name: '国の名前' }).fill('日本');
   await page.getByRole('button', { name: 'できた' }).click();
   await expect(labels(page)).toHaveText(['日本']);
+});
+
+const breakSaving = (page: Page) =>
+  page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    Object.assign(window, { restoreSaving: () => (Storage.prototype.setItem = original) });
+  });
+const returnToPage = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('保存に失敗した後に画面へもどっても、消えるという警告が残る', async ({ page }) => {
+  await drag(page, [[400, 200], [600, 200]]);
+  await breakSaving(page);
+  await drag(page, [[400, 300], [600, 300]]);
+  await returnToPage(page);
+  await expect(page.getByRole('status')).toContainText('できませんでした');
+  await expect(page.getByRole('status')).toContainText('消えます');
+  await expect(strokes(page)).toHaveCount(2);
+});
+
+test('保存できなかった画面が後から上書きしても、別のタブの地図は「元にもどす」で取りもどせる', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await breakSaving(page);
+  await drag(page, [[400, 200], [600, 200]]);
+  for (const y of [250, 300, 350]) await drag(other, [[400, y], [600, y]]);
+  await expect(page.getByRole('status')).toContainText('消えます');
+  await page.evaluate(() => (window as unknown as { restoreSaving(): void }).restoreSaving());
+  await drag(page, [[400, 220], [600, 220]]);
+  await expect(strokes(other)).toHaveCount(2);
+  const backups = await page.evaluate(() =>
+    Object.entries(localStorage).filter(([k]) => k !== 'border-line').map(([, v]) => JSON.parse(v).strokes.length));
+  expect(backups).toEqual([3]);
+  await tool(other, '元にもどす');
+  await expect(strokes(other)).toHaveCount(3);
+});
+
+for (const [how, spoil] of [
+  ['消えて', () => localStorage.removeItem('border-line')],
+  ['壊れて', () => localStorage.setItem('border-line', '{broken')],
+] as const) {
+  test(`開いている間に保存データが${how}も、画面の地図を保存し直す`, async ({ page }) => {
+    await drag(page, [[400, 300], [600, 300]]);
+    await page.evaluate(spoil);
+    await returnToPage(page);
+    await page.reload();
+    await expect(strokes(page)).toHaveCount(1);
+  });
+}
+
+test('大きな保存データが壊れていても、また保存できる', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('border-line', '{' + 'x'.repeat(3e6)));
+  await page.reload();
+  await drag(page, [[400, 300], [600, 300]]);
+  await page.reload();
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+test('ボタンの上で2本指を広げても、ページは拡大されない', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({
+    baseURL, viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto('/');
+  const cdp = await context.newCDPSession(page);
+  for (const [x, y] of [[300, 32], [300, 788], [680, 788]] as XY[]) {
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', gap = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: gap ? [{ x: x - gap, y, id: 1 }, { x: x + gap, y, id: 2 }] : [],
+      });
+    await touch('touchStart', 20);
+    for (let gap = 30; gap <= 150; gap += 10) await touch('touchMove', gap);
+    await touch('touchEnd');
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+  }
+  await context.close();
+});
+
+test('開いている別のタブがあるとき、保存データが消えても書きもどす', async ({ page, context }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.evaluate(() => localStorage.setItem('border-line', '{broken'));
+  await other.reload(); // 壊れたデータを片づけて白紙で始まる
+  await expect(strokes(other)).toHaveCount(1); // 残っていたタブの地図がもどる
+  await expect(strokes(page)).toHaveCount(1);
 });
