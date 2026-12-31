@@ -64,7 +64,7 @@ export class MapStore {
     if (raw === null) return { doc: EMPTY, status: 'empty' };
     const doc = parse(raw);
     if (!doc) {
-      if (!this.#backUp(raw)) return { doc: EMPTY, status: 'locked' };
+      if (this.#backUp(raw) === null) return { doc: EMPTY, status: 'locked' };
       // 次に開くときは白紙から始め、控えが増えないようにする
       this.#store?.removeItem(STORAGE_KEY);
       return { doc: EMPTY, status: 'recovered' };
@@ -78,12 +78,18 @@ export class MapStore {
     const next = serialize(doc);
     const current = this.#read();
     const isForeign = current !== null && current !== this.#known && current !== next;
-    if (isForeign && !this.#backUp(current)) return false;
+    const backup = isForeign ? this.#backUp(current) : null;
+    if (isForeign && !backup) return false;
     try {
       this.#store.setItem(STORAGE_KEY, next);
       this.#known = next;
       return true;
     } catch {
+      if (backup) {
+        // 上書きできなかったので、控えをやめて元の状態にもどす。移していた場合は元の場所へ書き直す
+        this.#store.removeItem(backup);
+        if (this.#read() === null) this.#store.setItem(STORAGE_KEY, current!);
+      }
       return false;
     }
   }
@@ -111,13 +117,13 @@ export class MapStore {
     }
   }
 
-  /** 控えを残す。できなければ元のままにして false を返す */
-  #backUp(raw: string): boolean {
+  /** 控えを残して、そのキーを返す。できなければ元のままにして null を返す */
+  #backUp(raw: string): string | null {
     const store = this.#store!;
     const key = `${STORAGE_KEY}-backup-${Date.now()}`;
     try {
       store.setItem(key, raw);
-      return true;
+      return key;
     } catch {
       // 二重に置く空きがない。写すのではなく移す
     }
@@ -126,14 +132,14 @@ export class MapStore {
       store.setItem(STORAGE_KEY, raw);
       store.removeItem(STORAGE_KEY);
     } catch {
-      return false;
+      return null;
     }
     try {
       store.setItem(key, raw);
-      return true;
+      return key;
     } catch {
       store.setItem(STORAGE_KEY, raw);
-      return false;
+      return null;
     }
   }
 }

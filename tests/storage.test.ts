@@ -139,3 +139,21 @@ test('保存した地図が消えたり壊れたりしたことがわかる', ()
   expect(maps.save(doc)).toBe(true);
   expect(store.backups).toEqual(['{こわれた']);
 });
+
+test.each([
+  ['控えを移すしかないほど', 1000],
+  ['控えは写せるが新しい地図は入らないほど', 1600],
+])('%s空きが少なく保存に失敗しても、別のタブの地図は元の場所に残る', (_, limit) => {
+  const store = new MemoryStore();
+  store.limit = limit;
+  const mine = new MapStore(store);
+  const other = new MapStore(store);
+  expect(other.save(named('あ'.repeat(520)))).toBe(true);
+  const theirs = store.getItem(STORAGE_KEY);
+
+  // 控えと合わせて入らない大きさ
+  const big = named('い'.repeat(limit === 1000 ? 420 : 900));
+  for (let i = 0; i < 3; i++) expect(mine.save(big)).toBe(false);
+  expect([...store.data]).toEqual([[STORAGE_KEY, theirs]]);
+  expect(new MapStore(store).open()).toEqual({ doc: named('あ'.repeat(520)), status: 'ok' });
+});
