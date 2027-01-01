@@ -299,21 +299,21 @@ for (const [screen, width, height] of [
   ['縦長', 820, 1180],
 ] as const) {
   for (const region of ['世界', 'アジア']) {
-    test(`${screen}の画面で${region}を印刷すると、地図が用紙の端から端まで入る`, async ({ page }) => {
+    test(`${screen}の画面で${region}を印刷すると、地図が余白の内側いっぱいに入る`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await tool(page, region);
       await writeName(page, [width / 2, height / 2], '名前');
       const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
       expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
 
-      // A4横（297mm × 210mm）の紙と同じ大きさで確かめる
+      // A4横から10mmずつ余白を除いた 277mm × 190mm と同じ大きさで確かめる
       await page.emulateMedia({ media: 'print' });
-      await page.setViewportSize({ width: 1123, height: 794 });
+      await page.setViewportSize({ width: 1047, height: 718 });
       const paper = (await page.locator('#map').boundingBox())!;
       expect(paper.x).toBeCloseTo(0, 0);
-      expect(paper.width).toBeGreaterThan(1116);
-      expect(paper.height).toBeLessThanOrEqual(794);
-      if (region === 'アジア') expect(paper.height).toBeGreaterThan(785);
+      expect(paper.width).toBeGreaterThan(1040);
+      expect(paper.height).toBeLessThanOrEqual(718);
+      if (region === 'アジア') expect(paper.height).toBeGreaterThan(709);
       const sea = (await page.locator('.sea').boundingBox())!;
       expect(sea.x).toBeLessThanOrEqual(paper.x + 1);
       expect(sea.x + sea.width).toBeGreaterThanOrEqual(paper.x + paper.width - 1);

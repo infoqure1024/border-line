@@ -6,8 +6,8 @@ import { printArea, toScreen, type Size, type View } from './viewport';
 const LINE_WIDTH = 3;
 const COAST_WIDTH = 1;
 const LINE_HEIGHT = 20;
-/** A4横。高さは、端数で2ページ目に送られないよう 1mm 小さくする（style.css の --paper-height と同じ） */
-const PAPER_RATIO = 297 / 209;
+/** A4横から10mmずつの余白を除いた大きさ。高さは、端数で2ページ目に送られないよう 1mm 小さくする（style.css の --paper-height と同じ） */
+const PAPER_RATIO = 277 / 189;
 export const ERASER_RADIUS = 14;
 
 function create<K extends keyof SVGElementTagNameMap>(

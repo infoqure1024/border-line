@@ -267,7 +267,8 @@ dialog input {
 
 @page {
   size: A4 landscape;
-  margin: 0;
+  /* この余白に、ブラウザが日付や URL を印刷する */
+  margin: 10mm;
 }
 
 @media print {
@@ -289,7 +290,7 @@ dialog input {
     position: static;
   }
   #map {
-    --paper-height: 209mm;
+    --paper-height: 189mm;
     position: static;
     display: block;
     /* 印刷する範囲（--ratio）の比のまま、紙に入る一番大きいサイズにする */
@@ -312,7 +313,7 @@ dialog input {
     body {
       display: grid;
       align-content: center;
-      height: 209mm;
+      height: 189mm;
       overflow: hidden;
     }
   }
