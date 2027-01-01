@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { clampView, fitBox, MAX_SCALE, panBy, toMap, toScreen, zoomAt } from '../src/viewport';
+import { clampView, fitBox, MAX_SCALE, panBy, printArea, toMap, toScreen, zoomAt } from '../src/viewport';
 
 const size = { width: 1000, height: 600 };
 const map = { width: 2000, height: 1200 };
@@ -44,4 +44,26 @@ test('地域がまるごと画面に入る', () => {
   expect(y0).toBeLessThanOrEqual(300);
   expect(x1).toBeGreaterThanOrEqual(1000);
   expect(y1).toBeGreaterThanOrEqual(700);
+});
+
+test('世界全体の印刷では、画面の左右の余白を含めない', () => {
+  const wide = { width: 1600, height: 600 };
+  const area = printArea(fitBox([0, 0, 2000, 1200], wide, map), wide, map, 1.4);
+  expect(area).toEqual({ x: 0, y: 0, width: 2000, height: 1200 });
+});
+
+test('拡大中の印刷では、見えている範囲を含めたまま用紙の形まで広げる', () => {
+  for (const screen of [{ width: 1600, height: 600 }, { width: 600, height: 1000 }]) {
+    const view = clampView({ cx: 1800, cy: 300, scale: 4 }, screen, map);
+    const [x0, y0] = toMap(view, screen, [0, 0]);
+    const [x1, y1] = toMap(view, screen, [screen.width, screen.height]);
+    const area = printArea(view, screen, map, 1.4);
+    expect(area.width / area.height).toBeCloseTo(1.4);
+    expect(area.x).toBeLessThanOrEqual(x0 + 1e-6);
+    expect(area.y).toBeLessThanOrEqual(y0 + 1e-6);
+    expect(area.x + area.width).toBeGreaterThanOrEqual(x1 - 1e-6);
+    expect(area.y + area.height).toBeGreaterThanOrEqual(y1 - 1e-6);
+    expect(area.x).toBeGreaterThanOrEqual(0);
+    expect(area.x + area.width).toBeLessThanOrEqual(2000);
+  }
 });

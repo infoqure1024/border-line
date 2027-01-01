@@ -35,7 +35,7 @@ const pointer = (page: Page, type: string, id: number, [x, y]: XY, pointerType =
   );
 
 const scaleOf = (page: Page) =>
-  page.locator('#map > g').first().evaluate((g) => Number(/scale\((.+?)\)/.exec(g.getAttribute('transform')!)![1]));
+  page.locator('.world').evaluate((g) => Number(/scale\((.+?)\)/.exec(g.getAttribute('transform')!)![1]));
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -202,7 +202,7 @@ test('ホイールで拡大しても、線の太さと文字の大きさは変�
 });
 
 test('地図を動かす。世界ボタンで元の広さにもどる', async ({ page }) => {
-  const transform = () => page.locator('#map > g').first().getAttribute('transform');
+  const transform = () => page.locator('.world').getAttribute('transform');
   const whole = await transform();
   await tool(page, 'アジア');
   const asia = await transform();
@@ -293,16 +293,38 @@ test('外部と通信せず、ファイルを直接開いても動く', async ({
   expect(fileURLToPath(page.url())).toContain('index.html');
 });
 
-test('縦向きの画面でも、見えている範囲だけを印刷する', async ({ page }) => {
-  await page.setViewportSize({ width: 820, height: 1180 });
-  await tool(page, 'アジア');
-  const [, , width, height] = (await page.locator('#map').getAttribute('viewBox'))!.split(' ').map(Number);
-  await page.emulateMedia({ media: 'print' });
-  const box = (await page.locator('#map').boundingBox())!;
-  expect(box.width / box.height).toBeCloseTo(width! / height!, 2);
-  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
-  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
-});
+for (const [screen, width, height] of [
+  ['横長', 1600, 600],
+  ['ふつう', 1180, 820],
+  ['縦長', 820, 1180],
+] as const) {
+  for (const region of ['世界', 'アジア']) {
+    test(`${screen}の画面で${region}を印刷すると、地図が余白の内側いっぱいに入る`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await tool(page, region);
+      await writeName(page, [width / 2, height / 2], '名前');
+      const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+      expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+
+      // A4横から10mmずつ余白を除いた 277mm × 190mm と同じ大きさで確かめる
+      await page.emulateMedia({ media: 'print' });
+      await page.setViewportSize({ width: 1047, height: 718 });
+      const paper = (await page.locator('#map').boundingBox())!;
+      expect(paper.x).toBeCloseTo(0, 0);
+      expect(paper.width).toBeGreaterThan(1040);
+      expect(paper.height).toBeLessThanOrEqual(718);
+      if (region === 'アジア') expect(paper.height).toBeGreaterThan(709);
+      const sea = (await page.locator('.sea').boundingBox())!;
+      expect(sea.x).toBeLessThanOrEqual(paper.x + 1);
+      expect(sea.x + sea.width).toBeGreaterThanOrEqual(paper.x + paper.width - 1);
+      expect(sea.y).toBeLessThanOrEqual(paper.y + 1);
+      expect(sea.y + sea.height).toBeGreaterThanOrEqual(paper.y + paper.height - 1);
+      const label = (await labels(page).boundingBox())!;
+      expect(label.x).toBeGreaterThan(paper.x);
+      expect(label.x + label.width).toBeLessThan(paper.x + paper.width);
+    });
+  }
+}
 
 test('地図の外側には、線も名前も書けない', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 600 });
@@ -479,7 +501,7 @@ for (const [when, touchAt, liftAt] of [
   ['ペンより先に触れ、ペンより後に離れた', 0, 4],
 ] as const) {
   test(`手のひらがボタンに${when}とき、線は消えずボタンも動かない`, async ({ page, context }) => {
-    const transform = () => page.locator('#map > g').first().getAttribute('transform');
+    const transform = () => page.locator('.world').getAttribute('transform');
     const before = await transform();
     const cdp = await context.newCDPSession(page);
     const box = (await page.getByRole('button', { name: 'アジア' }).boundingBox())!;
