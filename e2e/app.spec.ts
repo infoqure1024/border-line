@@ -787,3 +787,53 @@ test('長い一覧の下で「保存してから開く」に失敗しても、�
   await expect(status).toBeInViewport();
   await expect(labels(page)).toHaveCount(2);
 });
+
+/** 本物のタッチとして、指を from に置いて to で離す */
+async function touch(page: Page, from: XY, to: XY) {
+  const client = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: XY[]) =>
+    client.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x, y })) });
+  await send('touchStart', [from]);
+  for (let i = 1; i <= 4; i++) {
+    await send('touchMove', [[from[0] + ((to[0] - from[0]) * i) / 4, from[1] + ((to[1] - from[1]) * i) / 4]]);
+  }
+  await send('touchEnd', []);
+  await client.detach();
+}
+
+test('タップした指が少しずれても、名前を書く画面が、触れた場所で開く', async ({ page }) => {
+  await tool(page, '名前を書く');
+  for (const shift of [5, 9, 20]) {
+    await touch(page, [500, 300], [500 + shift, 300 + shift / 2]);
+    await expect(page.locator('#name-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  await touch(page, [500, 300], [509, 304]);
+  await page.getByRole('textbox', { name: '国の名前' }).fill('日本');
+  await page.getByRole('button', { name: 'できた' }).click();
+  const box = (await labels(page).boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - 500)).toBeLessThan(3);
+
+  // 大きくなぞったときは、タップとみなさない
+  await touch(page, [300, 400], [500, 450]);
+  await expect(page.locator('#name-dialog')).toBeHidden();
+});
+
+test('書いた名前をタップした指が少しずれても、動かさずに直す画面を開く', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  const before = await labels(page).getAttribute('transform');
+  await touch(page, [500, 300], [508, 304]);
+  await expect(page.getByRole('textbox', { name: '国の名前' })).toHaveValue('日本');
+  await page.keyboard.press('Escape');
+  await expect(labels(page)).toHaveAttribute('transform', before!);
+  await touch(page, [500, 300], [560, 340]);
+  await expect(page.locator('#name-dialog')).toBeHidden();
+  expect(await labels(page).getAttribute('transform')).not.toBe(before);
+});
+
+test('指を離した知らせが届かないことがあっても、次のタップで名前を書ける', async ({ page }) => {
+  await tool(page, '名前を書く');
+  await pointer(page, 'pointerdown', 99, [300, 300]);
+  await touch(page, [500, 300], [500, 300]);
+  await expect(page.locator('#name-dialog')).toBeVisible();
+});
