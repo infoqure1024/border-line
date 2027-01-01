@@ -738,3 +738,52 @@ test('地図を保存できないときは、その場で知らせる', async ({
   await expect(savedDialog(page).getByRole('status')).toContainText('できませんでした');
   await expect(page.locator('#saved-list li')).toHaveCount(0);
 });
+
+/** 保存した地図が count 枚以上ある間は、空きがなくて何も書けない状態にする */
+const fillWhileSaved = (page: Page, count: number) =>
+  page.evaluate((count) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      const saved = Object.keys(localStorage).filter((k) => k.startsWith('border-line-saved-'));
+      if (saved.length >= count) throw new Error('full');
+      setItem.call(this, key, value);
+    };
+  }, count);
+
+test('保存した地図を消して空きができたら、保存できていなかった今の地図を保存し直す', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  await saveAs(page, '一回目');
+  await savedDialog(page).getByRole('button', { name: 'とじる' }).click();
+  await fillWhileSaved(page, 1);
+  await writeName(page, [600, 400], 'モンゴル');
+  await expect(page.locator('#notice')).toBeVisible();
+
+  await openSaved(page);
+  await savedItem(page, '一回目').getByRole('button', { name: '消す' }).click();
+  await page.locator('#ask-dialog').getByRole('button', { name: '消す' }).click();
+  await expect(page.locator('#notice')).toBeHidden();
+  await page.reload();
+  await expect(labels(page)).toHaveText(['日本', 'モンゴル']);
+});
+
+test('長い一覧の下で「保存してから開く」に失敗しても、知らせが見える', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  await saveAs(page, '一回目');
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('border-line-saved-'))!;
+    const map = JSON.parse(localStorage.getItem(key)!);
+    for (let i = 0; i < 12; i++) {
+      localStorage.setItem(`border-line-saved-${i}`, JSON.stringify({ ...map, name: `多い${i}`, savedAt: i }));
+    }
+  });
+  await savedDialog(page).getByRole('button', { name: 'とじる' }).click();
+  await writeName(page, [600, 400], 'モンゴル');
+  await fillWhileSaved(page, 1);
+  await openSaved(page);
+  await savedItem(page, '多い0').getByRole('button', { name: '開く' }).click();
+  await page.locator('#ask-dialog').getByRole('button', { name: '保存してから開く' }).click();
+  const status = savedDialog(page).getByRole('status');
+  await expect(status).toContainText('できませんでした');
+  await expect(status).toBeInViewport();
+  await expect(labels(page)).toHaveCount(2);
+});

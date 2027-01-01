@@ -239,6 +239,8 @@ function createSavedItem(saved: SavedMap) {
       [{ value: 'delete', text: '消す', className: 'danger' }],
       () => {
         savedMaps.remove(saved.key);
+        // 空きができたので、保存できていなかった今の地図を保存し直す
+        if (isUnsaved) persist();
         showSavedMaps();
       },
     ),
@@ -265,6 +267,8 @@ function saveCurrent(name: string) {
   );
   savedStatus.classList.toggle('error', !isSaved);
   showSavedMaps();
+  // 一覧の下のほうで操作していると、上に出した知らせが見えない
+  savedStatus.scrollIntoView({ block: 'nearest' });
   return isSaved;
 }
 
