@@ -13,12 +13,14 @@ export type LoadStatus = 'ok' | 'empty' | 'recovered' | 'locked';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isPoint = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+const isColor = (v: unknown) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const isStroke = (v: unknown) =>
   isObject(v) &&
   typeof v.id === 'string' &&
   Array.isArray(v.points) &&
   v.points.length > 1 &&
-  v.points.every(isPoint);
+  v.points.every(isPoint) &&
+  (v.color === undefined || isColor(v.color));
 const isLabel = (v: unknown) =>
   isObject(v) &&
   typeof v.id === 'string' &&

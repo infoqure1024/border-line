@@ -76,3 +76,8 @@ test('地図から出る線は、端の位置で止まる', () => {
   expect(exitPoint([90, 50], [110, 70], 100, 80)).toEqual([100, 60]);
   expect(exitPoint([10, 10], [-10, -30], 100, 80)).toEqual([5, 0]);
 });
+
+test('色つきの線を消しゴムで切っても、残った線の色は変わらない', () => {
+  const result = erase([{ ...line('a', 0), color: '#1f4fd1' }], [50, 0], [50, 0], 10);
+  expect(result.map((s) => s.color)).toEqual(['#1f4fd1', '#1f4fd1']);
+});

@@ -160,7 +160,7 @@ function eraseStroke(stroke: Stroke, a: Point, b: Point, radius: number): readon
   // 目に見えないほど短い切れはしは残さない
   return pieces
     .filter((points) => points.length > 1 && pathLength(points) > radius / 10)
-    .map((points) => ({ id: newId(), points }));
+    .map((points) => ({ ...stroke, id: newId(), points }));
 }
 
 /** 消しゴムを from から to へ動かしたときに残る線。何も消えなければ同じ配列を返す */

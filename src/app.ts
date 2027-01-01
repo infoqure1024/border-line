@@ -2,7 +2,7 @@ import { erase, exitPoint, pathLength, smooth } from './geometry';
 import { attachGestures } from './gestures';
 import { History } from './history';
 import map from './map-data.json';
-import { EMPTY, newId, type Doc, type Label, type Point, type Stroke } from './model';
+import { DEFAULT_COLOR, EMPTY, newId, type Doc, type Label, type Point, type Stroke } from './model';
 import { ERASER_RADIUS, Renderer } from './renderer';
 import { MapStore, STORAGE_KEY } from './storage';
 import { cleanName, countChars, MAX_NAME } from './text';
@@ -118,6 +118,39 @@ function setTool(next: Tool) {
   }
 }
 
+// ---- 線の色 ----
+
+const colorDialog = $<HTMLDialogElement>('#color-dialog');
+const colorInput = $<HTMLInputElement>('#color-input');
+/** これから引く線の色。開き直したときは、最後の線の色から続ける */
+let color = history.present.strokes.at(-1)?.color ?? DEFAULT_COLOR;
+
+function setColor(next: string) {
+  color = next;
+  colorInput.value = color;
+  $<HTMLElement>('#color').style.setProperty('--color', color);
+  let isSwatch = false;
+  for (const button of colorDialog.querySelectorAll<HTMLElement>('[data-color]')) {
+    const isCurrent = button.dataset.color === color;
+    isSwatch ||= isCurrent;
+    button.setAttribute('aria-pressed', String(isCurrent));
+  }
+  $('#color-other').classList.toggle('current', !isSwatch);
+}
+
+for (const button of colorDialog.querySelectorAll<HTMLElement>('[data-color]')) {
+  button.style.setProperty('--color', button.dataset.color!);
+  button.addEventListener('click', () => {
+    setColor(button.dataset.color!);
+    setTool('line');
+    colorDialog.close();
+  });
+}
+colorInput.addEventListener('input', () => {
+  setColor(colorInput.value);
+  setTool('line');
+});
+
 // ---- 国の名前 ----
 
 const nameDialog = $<HTMLDialogElement>('#name-dialog');
@@ -189,13 +222,13 @@ function drawLine(start: Point): Action {
         const last = points.at(-1)!;
         points.push(round(hasLeft ? exitPoint(last, point, map.width, map.height) : point));
       }
-      renderer.setLive(points);
+      renderer.setLive(points, color);
     },
     end() {
       renderer.setLive(null);
       if (pathLength(points) * view.scale < MIN_LINE) return;
       const smoothed = smooth(points, 1 / view.scale).map(round);
-      commit({ strokes: [...history.present.strokes, { id: newId(), points: smoothed }] });
+      commit({ strokes: [...history.present.strokes, { id: newId(), points: smoothed, color }] });
     },
     cancel: () => renderer.setLive(null),
   };
@@ -364,6 +397,7 @@ for (const name of Object.keys(actions) as Tool[]) {
 for (const name of Object.keys(map.regions) as Region[]) {
   onClick(`[data-region="${name}"]`, () => setView(fitBox(map.regions[name], size, map)));
 }
+onClick('#color', () => colorDialog.showModal());
 const zoomCenter = (factor: number) =>
   setView(zoomAt(view, size, map, [size.width / 2, size.height / 2], factor));
 onClick('#zoom-in', () => zoomCenter(1.5));
@@ -428,4 +462,5 @@ document.addEventListener('visibilitychange', () => {
 });
 
 setTool('line');
+setColor(color);
 refresh();

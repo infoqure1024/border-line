@@ -30,6 +30,7 @@
           地図を動かす
         </button>
       </div>
+      <button type="button" id="color"><span class="chip"></span>線の色</button>
       <div class="group" role="group" aria-label="やり直し">
         <button type="button" id="undo">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4 M4 9h10a5 5 0 010 10H9" /></svg>
@@ -81,6 +82,27 @@
           <button class="primary" value="ok">できた</button>
           <button value="" formnovalidate>やめる</button>
           <button class="danger" id="name-delete" value="delete" formnovalidate>この名前を消す</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="color-dialog" aria-labelledby="color-title">
+      <form method="dialog">
+        <h1 id="color-title">線の色</h1>
+        <p>これから引く線が、この色になります。</p>
+        <div class="swatches">
+          <button type="button" data-color="#c8102e" aria-pressed="false"><span class="chip"></span>赤</button>
+          <button type="button" data-color="#d95f02" aria-pressed="false"><span class="chip"></span>だいだい</button>
+          <button type="button" data-color="#7a4a1e" aria-pressed="false"><span class="chip"></span>茶</button>
+          <button type="button" data-color="#1b7f3b" aria-pressed="false"><span class="chip"></span>緑</button>
+          <button type="button" data-color="#1f4fd1" aria-pressed="false"><span class="chip"></span>青</button>
+          <button type="button" data-color="#7b2d9b" aria-pressed="false"><span class="chip"></span>むらさき</button>
+          <button type="button" data-color="#d6297b" aria-pressed="false"><span class="chip"></span>ピンク</button>
+          <button type="button" data-color="#222222" aria-pressed="false"><span class="chip"></span>黒</button>
+        </div>
+        <label id="color-other">ほかの色<input id="color-input" type="color" /></label>
+        <div class="actions">
+          <button>とじる</button>
         </div>
       </form>
     </dialog>

@@ -4,6 +4,8 @@ export type Point = readonly [number, number];
 export interface Stroke {
   readonly id: string;
   readonly points: readonly Point[];
+  /** #rrggbb。色を選べなかった版で引いた線にはなく、DEFAULT_COLOR で表示する */
+  readonly color?: string;
 }
 
 export interface Label {
@@ -17,6 +19,8 @@ export interface Doc {
   readonly strokes: readonly Stroke[];
   readonly labels: readonly Label[];
 }
+
+export const DEFAULT_COLOR = '#c8102e';
 
 export const EMPTY: Doc = { strokes: [], labels: [] };
 
