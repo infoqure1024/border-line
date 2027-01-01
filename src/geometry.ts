@@ -1,7 +1,7 @@
 import { newId, type Point, type Stroke } from './model';
 
-const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-const lerp = (a: Point, b: Point, t: number): Point => [
+export const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export const lerp = (a: Point, b: Point, t: number): Point => [
   a[0] + (b[0] - a[0]) * t,
   a[1] + (b[1] - a[1]) * t,
 ];
@@ -53,7 +53,7 @@ function distanceToSegment(p: Point, a: Point, b: Point) {
 }
 
 /** 形を保ったまま点を減らす（Ramer–Douglas–Peucker） */
-function simplify(points: readonly Point[], tolerance: number): Point[] {
+export function simplify(points: readonly Point[], tolerance: number): Point[] {
   const keep = new Set([0, points.length - 1]);
   const ranges: [number, number][] = [[0, points.length - 1]];
   while (ranges.length) {

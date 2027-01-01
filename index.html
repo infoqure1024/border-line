@@ -66,6 +66,9 @@
         <button type="button" id="zoom-out" aria-label="小さくする">－</button>
       </div>
       <div class="group" role="group" aria-label="そのほか">
+        <button type="button" id="settings" aria-label="設定">
+          <ruby>設<rt>せっ</rt>定</ruby>
+        </button>
         <button type="button" id="print" aria-label="印刷">
           <ruby>印<rt>いん</rt>刷<rt>さつ</rt></ruby>
         </button>
@@ -101,6 +104,20 @@
           <button type="button" data-color="#222222" aria-pressed="false"><span class="chip"></span>黒</button>
         </div>
         <label id="color-other">ほかの色<input id="color-input" type="color" /></label>
+        <div class="actions">
+          <button>とじる</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+      <form method="dialog">
+        <h1 id="settings-title"><ruby>設<rt>せっ</rt>定</ruby></h1>
+        <label class="switch">
+          線のつなぎ目をなめらかにする
+          <input id="smooth-joints" type="checkbox" role="switch" aria-describedby="smooth-note" />
+        </label>
+        <p id="smooth-note">線のはしから同じ色の線を引いたとき、1本の線につなげます。</p>
         <div class="actions">
           <button>とじる</button>
         </div>
