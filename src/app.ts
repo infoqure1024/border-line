@@ -7,7 +7,9 @@ import { DEFAULT_COLOR, EMPTY, newId, type Doc, type Label, type Point, type Str
 import { ERASER_RADIUS, Renderer } from './renderer';
 import { loadSettings, saveSettings, SETTINGS_KEY } from './settings';
 import { MapStore, STORAGE_KEY } from './storage';
+import { drawThumbnail } from './thumbnail';
 import { cleanName, countChars, MAX_NAME } from './text';
+import { SavedMaps, SAVED_PREFIX, type SavedMap } from './versions';
 import { clampView, fitBox, panBy, toMap, zoomAt, type Size, type View } from './viewport';
 
 type Tool = 'line' | 'erase' | 'name' | 'move';
@@ -40,8 +42,8 @@ const history = new History(loaded.doc);
 const notice = $<HTMLElement>('#notice');
 let noticeIsSaveError = false;
 
-/** {漢字|よみ} の形で書いた部分に、ふりがなを付けて知らせる */
-function showNotice(message: string, isSaveError = false) {
+/** {漢字|よみ} の形で書いた部分に、ふりがなを付ける */
+function withReadings(message: string) {
   const parts = message.split(/\{(.+?)\|(.+?)\}/);
   const nodes: Node[] = [];
   for (let i = 0; i < parts.length; i += 3) {
@@ -53,8 +55,12 @@ function showNotice(message: string, isSaveError = false) {
     ruby.append(parts[i + 1]!, reading);
     nodes.push(ruby);
   }
+  return nodes;
+}
+
+function showNotice(message: string, isSaveError = false) {
   notice.hidden = false;
-  notice.querySelector('p')!.replaceChildren(...nodes);
+  notice.querySelector('p')!.replaceChildren(...withReadings(message));
   noticeIsSaveError = isSaveError;
 }
 
@@ -161,6 +167,136 @@ const showSettings = () => (smoothInput.checked = loadSettings(localStore).smoot
 smoothInput.addEventListener('change', () =>
   saveSettings(localStore, { smoothJoints: smoothInput.checked }),
 );
+
+// ---- 地図の保存 ----
+
+const savedMaps = new SavedMaps(localStore);
+const savedDialog = $<HTMLDialogElement>('#saved-dialog');
+const savedName = $<HTMLInputElement>('#saved-name');
+const savedStatus = $<HTMLElement>('#saved-status');
+const askDialog = $<HTMLDialogElement>('#ask-dialog');
+let onAnswer: ((answer: string) => void) | null = null;
+
+function createButton(message: string, className = '') {
+  const button = document.createElement('button');
+  button.className = className;
+  const text = document.createElement('span');
+  text.append(...withReadings(message));
+  button.append(text);
+  // ふりがなが、読み上げで二重にならないようにする
+  button.setAttribute('aria-label', message.replace(/\{(.+?)\|.+?\}/g, '$1'));
+  return button;
+}
+
+/** 選んだ答えの value を渡す。「やめる」や Esc では何もしない */
+function ask(
+  title: string,
+  detail: string,
+  choices: { value: string; text: string; className?: string }[],
+  answer: (value: string) => void,
+) {
+  onAnswer = answer;
+  $('#ask-title').replaceChildren(...withReadings(title));
+  $('#ask-detail').replaceChildren(...withReadings(detail));
+  const cancel = createButton('やめる');
+  cancel.autofocus = true;
+  const buttons = choices.map(({ value, text, className }) => {
+    const button = createButton(text, className);
+    button.value = value;
+    return button;
+  });
+  $('#ask-dialog .actions').replaceChildren(cancel, ...buttons);
+  askDialog.showModal();
+}
+
+askDialog.addEventListener('submit', (event) => {
+  const value = (event.submitter as HTMLButtonElement | null)?.value;
+  if (value) onAnswer?.(value);
+});
+
+const isSameDoc = (a: Doc, b: Doc) =>
+  JSON.stringify([a.strokes, a.labels]) === JSON.stringify([b.strokes, b.labels]);
+const isBlank = ({ strokes, labels }: Doc) => strokes.length + labels.length === 0;
+
+const savedDate = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'long', timeStyle: 'short' });
+
+function createSavedItem(saved: SavedMap) {
+  const item = document.createElement('li');
+  const about = document.createElement('div');
+  const name = document.createElement('strong');
+  const date = document.createElement('time');
+  name.textContent = saved.name;
+  date.textContent = savedDate.format(saved.savedAt);
+  about.append(name, date);
+  const open = createButton('開く', 'primary');
+  const remove = createButton('消す', 'danger');
+  open.type = remove.type = 'button';
+  open.addEventListener('click', () => requestOpen(saved));
+  remove.addEventListener('click', () =>
+    ask(
+      `「${saved.name}」を消しますか？`,
+      '消した地図は、元にもどせません。',
+      [{ value: 'delete', text: '消す', className: 'danger' }],
+      () => {
+        savedMaps.remove(saved.key);
+        showSavedMaps();
+      },
+    ),
+  );
+  item.append(drawThumbnail(saved.doc), about, open, remove);
+  return item;
+}
+
+function showSavedMaps() {
+  const list = savedMaps.list();
+  $('#saved-list').replaceChildren(...list.map(createSavedItem));
+  $<HTMLElement>('#saved-empty').hidden = list.length > 0;
+  setEnabled('#saved-add', !isBlank(history.present));
+}
+
+function saveCurrent(name: string) {
+  const isSaved = savedMaps.add(name, history.present);
+  savedStatus.replaceChildren(
+    ...withReadings(
+      isSaved
+        ? '{保存|ほぞん}しました。'
+        : '{保存|ほぞん}できませんでした。使わない地図を消してから、もう一度ためしてください。',
+    ),
+  );
+  savedStatus.classList.toggle('error', !isSaved);
+  showSavedMaps();
+  return isSaved;
+}
+
+function requestOpen({ name, doc }: SavedMap) {
+  const open = () => {
+    savedDialog.close();
+    if (isSameDoc(doc, history.present)) return;
+    // 1回の操作として記録し、「元にもどす」で開く前の地図にもどれるようにする
+    commit(doc);
+  };
+  const isKept =
+    isBlank(history.present) || savedMaps.list().some((m) => isSameDoc(m.doc, history.present));
+  if (isKept) return open();
+  ask(
+    `「${name}」を開きますか？`,
+    '今の地図は、まだ{保存|ほぞん}していません。',
+    [
+      { value: 'save', text: '{保存|ほぞん}してから開く', className: 'primary' },
+      { value: 'open', text: '{保存|ほぞん}しないで開く', className: 'danger' },
+    ],
+    (answer) => {
+      if (answer === 'open' || saveCurrent('')) open();
+    },
+  );
+}
+
+savedDialog.addEventListener('submit', (event) => {
+  if ((event.submitter as HTMLButtonElement | null)?.value !== 'save') return;
+  event.preventDefault();
+  if (isBlank(history.present)) return;
+  if (saveCurrent(cleanName(savedName.value))) savedName.value = '';
+});
 
 // ---- 国の名前 ----
 
@@ -416,6 +552,11 @@ for (const name of Object.keys(map.regions) as Region[]) {
 }
 onClick('#color', () => colorDialog.showModal());
 onClick('#settings', () => settingsDialog.showModal());
+onClick('#saved', () => {
+  savedStatus.replaceChildren();
+  showSavedMaps();
+  savedDialog.showModal();
+});
 const zoomCenter = (factor: number) =>
   setView(zoomAt(view, size, map, [size.width / 2, size.height / 2], factor));
 onClick('#zoom-in', () => zoomCenter(1.5));
@@ -466,6 +607,7 @@ function syncWithStore() {
 
 window.addEventListener('storage', (event) => {
   if (event.key === SETTINGS_KEY) showSettings();
+  if (savedDialog.open && (event.key === null || event.key.startsWith(SAVED_PREFIX))) showSavedMaps();
   // key が null のときは、保存場所がまるごと消された
   if (event.key !== STORAGE_KEY && event.key !== null) return;
   // 別のタブが控えを移す間、一瞬だけ消えて見えることがある。少し待ち、消えたままかを見る

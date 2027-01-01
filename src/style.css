@@ -234,7 +234,7 @@ dialog h1 {
   font-size: 1.25rem;
 }
 
-#name-input {
+input.text {
   width: 100%;
   min-height: 52px;
   padding: 8px 12px;
@@ -317,6 +317,79 @@ dialog h1 {
 
 #smooth-note {
   margin: 4px 0 0;
+}
+
+/* 地図の保存 */
+#saved-dialog {
+  width: min(600px, calc(100vw - 32px));
+  max-height: 90dvh;
+  margin-top: 5dvh;
+  overflow-y: auto;
+}
+
+.saved-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.saved-new input {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+}
+
+#saved-status {
+  min-height: 1.8em;
+  margin: 6px 0;
+  line-height: 1.8;
+}
+
+#saved-status.error {
+  color: var(--pen);
+  font-weight: 700;
+}
+
+#saved-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#saved-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid #b9c2c9;
+}
+
+#saved-list canvas {
+  flex: none;
+  width: 120px;
+  border: 1px solid #b9c2c9;
+  border-radius: 6px;
+}
+
+#saved-list div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#saved-list time {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+
+#saved-list button {
+  flex: none;
+}
+
+#ask-title {
+  overflow-wrap: anywhere;
 }
 
 /* 線の色 */

@@ -28,7 +28,7 @@ const isLabel = (v: unknown) =>
   Number.isFinite(v.x) &&
   Number.isFinite(v.y);
 
-function parse(raw: string): Doc | null {
+export function parse(raw: string): Doc | null {
   try {
     const data: unknown = JSON.parse(raw);
     if (!isObject(data) || data.version !== VERSION) return null;
@@ -42,7 +42,7 @@ function parse(raw: string): Doc | null {
 }
 
 const backupKey = () => `${STORAGE_KEY}-backup-${Date.now()}`;
-const serialize = (doc: Doc) => JSON.stringify({ version: VERSION, ...doc });
+export const serialize = (doc: Doc) => JSON.stringify({ version: VERSION, ...doc });
 
 /** same: 変わっていない / changed: 別の画面が保存した地図がある / lost: 消えたか、壊れて読めない */
 export type Check = { kind: 'same' } | { kind: 'changed'; doc: Doc } | { kind: 'lost' };

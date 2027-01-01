@@ -31,6 +31,9 @@
         </button>
       </div>
       <button type="button" id="color"><span class="chip"></span>線の色</button>
+      <button type="button" id="saved" aria-label="保存・開く">
+        <span><ruby>保存<rt>ほぞん</rt></ruby>・開く</span>
+      </button>
       <div class="group" role="group" aria-label="やり直し">
         <button type="button" id="undo">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4 M4 9h10a5 5 0 010 10H9" /></svg>
@@ -79,7 +82,7 @@
     <dialog id="name-dialog" aria-labelledby="name-title">
       <form method="dialog">
         <h1 id="name-title"><label for="name-input">国の名前</label></h1>
-        <input id="name-input" autocomplete="off" autofocus aria-describedby="name-count" />
+        <input id="name-input" class="text" autocomplete="off" autofocus aria-describedby="name-count" />
         <p id="name-count"></p>
         <div class="actions">
           <button class="primary" value="ok">できた</button>
@@ -121,6 +124,33 @@
         <div class="actions">
           <button>とじる</button>
         </div>
+      </form>
+    </dialog>
+
+    <dialog id="saved-dialog" aria-labelledby="saved-title">
+      <form method="dialog">
+        <h1 id="saved-title">地図の<ruby>保存<rt>ほぞん</rt></ruby></h1>
+        <label for="saved-name">地図の名前（書かなくてもよい）</label>
+        <div class="saved-new">
+          <input id="saved-name" class="text" autocomplete="off" maxlength="20" />
+          <button class="primary" id="saved-add" value="save" aria-label="今の地図を保存する">
+            <span>今の地図を<ruby>保存<rt>ほぞん</rt></ruby>する</span>
+          </button>
+        </div>
+        <p id="saved-status" role="status"></p>
+        <p id="saved-empty"><ruby>保存<rt>ほぞん</rt></ruby>した地図は、まだありません。</p>
+        <ul id="saved-list"></ul>
+        <div class="actions">
+          <button value="" autofocus>とじる</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="ask-dialog" aria-labelledby="ask-title">
+      <form method="dialog">
+        <h1 id="ask-title"></h1>
+        <p id="ask-detail"></p>
+        <div class="actions"></div>
       </form>
     </dialog>
 
