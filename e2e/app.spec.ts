@@ -277,10 +277,10 @@ test('3年生までに習う漢字以外には、ふりがながある', async (
     return body.textContent!;
   });
   // 画面で使っている漢字のうち、1〜3年生で習うもの
-  const learned = '世界白地図線引消名前書動元直北南全部国文字本当新開始色赤茶緑青黒定目同';
+  const learned = '世界白地図線引消名前書動元直北南全部国文字本当新開始色赤茶緑青黒定目同今';
   const unknown = [...new Set(plain.match(/\p{Script=Han}/gu))].filter((c) => !learned.includes(c));
   expect(unknown).toEqual([]);
-  await expect(page.locator('rt')).toHaveText(['ほぞん', 'せっ', 'いん', 'さつ', 'せっ']);
+  await expect(page.locator('rt')).toHaveText(['ほぞん', 'ほぞん', 'せっ', 'いん', 'さつ', 'せっ', 'ほぞん', 'ほぞん', 'ほぞん']);
 });
 
 test('外部と通信せず、ファイルを直接開いても動く', async ({ page }) => {
@@ -650,4 +650,140 @@ test('設定でオフにすると継ぎ足してもつながらず、開き直�
   await closeSettings(page);
   await drag(page, [[706, 334], [800, 400]]);
   await expect(strokes(page)).toHaveCount(2);
+});
+
+const savedDialog = (page: Page) => page.locator('#saved-dialog');
+const openSaved = (page: Page) => page.getByRole('button', { name: '保存・開く' }).click();
+const savedItem = (page: Page, name: string) => page.locator('#saved-list li').filter({ hasText: name });
+
+async function saveAs(page: Page, name: string) {
+  await openSaved(page);
+  await page.getByLabel('地図の名前').fill(name);
+  await page.getByRole('button', { name: '今の地図を保存する' }).click();
+  await expect(savedItem(page, name)).toBeVisible();
+}
+
+test('地図をいくつも保存し、好きなときに開ける。開く前の地図にももどせる', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  await saveAs(page, '一回目');
+  await savedDialog(page).getByRole('button', { name: 'とじる' }).click();
+  await writeName(page, [600, 400], 'モンゴル');
+  await saveAs(page, '二回目');
+  await expect(page.locator('#saved-list li')).toHaveCount(2);
+
+  await page.reload();
+  await openSaved(page);
+  // どちらも保存してあるので、確認なしで開く
+  await savedItem(page, '一回目').getByRole('button', { name: '開く' }).click();
+  await expect(savedDialog(page)).toBeHidden();
+  await expect(labels(page)).toHaveText(['日本']);
+  await page.getByRole('button', { name: '元にもどす' }).click();
+  await expect(labels(page)).toHaveText(['日本', 'モンゴル']);
+  await page.getByRole('button', { name: 'やり直す' }).click();
+  await page.reload();
+  await expect(labels(page)).toHaveText(['日本']);
+});
+
+test('保存していない地図があるときは、開く前に確かめる', async ({ page }) => {
+  const ask = page.locator('#ask-dialog');
+  const open = () => savedItem(page, '一回目').getByRole('button', { name: '開く' }).click();
+  await writeName(page, [500, 300], '日本');
+  await saveAs(page, '一回目');
+  await savedDialog(page).getByRole('button', { name: 'とじる' }).click();
+  await writeName(page, [600, 400], 'モンゴル');
+  await openSaved(page);
+
+  await open();
+  await ask.getByRole('button', { name: 'やめる' }).click();
+  await expect(labels(page)).toHaveCount(2);
+  await open();
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(labels(page)).toHaveCount(2);
+
+  await open();
+  await ask.getByRole('button', { name: '保存してから開く' }).click();
+  await expect(labels(page)).toHaveText(['日本']);
+  await openSaved(page);
+  await expect(page.locator('#saved-list li')).toHaveCount(2);
+  await expect(savedItem(page, '地図1')).toBeVisible();
+});
+
+test('保存した地図は、確かめてから消す。「全部消す」では消えない', async ({ page }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  await saveAs(page, '一回目');
+  await savedDialog(page).getByRole('button', { name: 'とじる' }).click();
+  await tool(page, '全部消す');
+  await page.locator('#clear-dialog').getByRole('button', { name: '全部消す' }).click();
+  await openSaved(page);
+  await expect(page.getByRole('button', { name: '今の地図を保存する' })).toHaveAttribute('aria-disabled', 'true');
+  const remove = savedItem(page, '一回目').getByRole('button', { name: '消す' });
+  await remove.click();
+  await page.locator('#ask-dialog').getByRole('button', { name: 'やめる' }).click();
+  await expect(page.locator('#saved-list li')).toHaveCount(1);
+  await remove.click();
+  await page.locator('#ask-dialog').getByRole('button', { name: '消す' }).click();
+  await expect(page.locator('#saved-list li')).toHaveCount(0);
+});
+
+test('地図を保存できないときは、その場で知らせる', async ({ page }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+  });
+  await openSaved(page);
+  await page.getByRole('button', { name: '今の地図を保存する' }).click();
+  await expect(savedDialog(page).getByRole('status')).toContainText('できませんでした');
+  await expect(page.locator('#saved-list li')).toHaveCount(0);
+});
+
+/** 保存した地図が count 枚以上ある間は、空きがなくて何も書けない状態にする */
+const fillWhileSaved = (page: Page, count: number) =>
+  page.evaluate((count) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      const saved = Object.keys(localStorage).filter((k) => k.startsWith('border-line-saved-'));
+      if (saved.length >= count) throw new Error('full');
+      setItem.call(this, key, value);
+    };
+  }, count);
+
+test('保存した地図を消して空きができたら、保存できていなかった今の地図を保存し直す', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  await saveAs(page, '一回目');
+  await savedDialog(page).getByRole('button', { name: 'とじる' }).click();
+  await fillWhileSaved(page, 1);
+  await writeName(page, [600, 400], 'モンゴル');
+  await expect(page.locator('#notice')).toBeVisible();
+
+  await openSaved(page);
+  await savedItem(page, '一回目').getByRole('button', { name: '消す' }).click();
+  await page.locator('#ask-dialog').getByRole('button', { name: '消す' }).click();
+  await expect(page.locator('#notice')).toBeHidden();
+  await page.reload();
+  await expect(labels(page)).toHaveText(['日本', 'モンゴル']);
+});
+
+test('長い一覧の下で「保存してから開く」に失敗しても、知らせが見える', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  await saveAs(page, '一回目');
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('border-line-saved-'))!;
+    const map = JSON.parse(localStorage.getItem(key)!);
+    for (let i = 0; i < 12; i++) {
+      localStorage.setItem(`border-line-saved-${i}`, JSON.stringify({ ...map, name: `多い${i}`, savedAt: i }));
+    }
+  });
+  await savedDialog(page).getByRole('button', { name: 'とじる' }).click();
+  await writeName(page, [600, 400], 'モンゴル');
+  await fillWhileSaved(page, 1);
+  await openSaved(page);
+  await savedItem(page, '多い0').getByRole('button', { name: '開く' }).click();
+  await page.locator('#ask-dialog').getByRole('button', { name: '保存してから開く' }).click();
+  const status = savedDialog(page).getByRole('status');
+  await expect(status).toContainText('できませんでした');
+  await expect(status).toBeInViewport();
+  await expect(labels(page)).toHaveCount(2);
 });
