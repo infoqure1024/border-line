@@ -1,0 +1,526 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+type XY = [number, number];
+
+const strokes = (page: Page) => page.locator('.strokes path:not(.live)');
+const labels = (page: Page) => page.locator('.label');
+const tool = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+
+async function drag(page: Page, points: XY[]) {
+  await page.mouse.move(...points[0]!);
+  await page.mouse.down();
+  for (const point of points.slice(1)) await page.mouse.move(...point, { steps: 8 });
+  await page.mouse.up();
+}
+
+async function writeName(page: Page, at: XY, name: string) {
+  await tool(page, '名前を書く');
+  await page.mouse.click(...at);
+  await page.getByRole('textbox', { name: '国の名前' }).fill(name);
+  await page.getByRole('button', { name: 'できた' }).click();
+}
+
+/** 指やペンの動きを直接送る */
+const pointer = (page: Page, type: string, id: number, [x, y]: XY, pointerType = 'touch') =>
+  page.evaluate(
+    ([type, id, x, y, pointerType]) => {
+      document.querySelector('#map')!.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: id, clientX: x, clientY: y, pointerType, bubbles: true, button: 0,
+        }),
+      );
+    },
+    [type, id, x, y, pointerType] as const,
+  );
+
+const scaleOf = (page: Page) =>
+  page.locator('#map > g').first().evaluate((g) => Number(/scale\((.+?)\)/.exec(g.getAttribute('transform')!)![1]));
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+});
+
+test('線を引いて名前を書くと、開き直しても残る', async ({ page }) => {
+  await drag(page, [[400, 300], [500, 350], [600, 300]]);
+  await expect(strokes(page)).toHaveCount(1);
+  await writeName(page, [450, 400], 'モンゴル');
+  await expect(labels(page)).toHaveText(['モンゴル']);
+  const before = await strokes(page).getAttribute('d');
+
+  await page.reload();
+  await expect(strokes(page)).toHaveAttribute('d', before!);
+  await expect(labels(page)).toHaveText(['モンゴル']);
+});
+
+test('引いた線は、指の通った場所に出る', async ({ page }) => {
+  await tool(page, 'ヨーロッパ');
+  await tool(page, '線を引く');
+  await drag(page, [[400, 300], [700, 300]]);
+  const box = (await strokes(page).boundingBox())!;
+  expect(Math.abs(box.x - 400)).toBeLessThan(4);
+  expect(Math.abs(box.x + box.width - 700)).toBeLessThan(4);
+  expect(Math.abs(box.y + box.height / 2 - 300)).toBeLessThan(4);
+});
+
+test('触れただけでは線にならない', async ({ page }) => {
+  await page.mouse.click(500, 300);
+  await expect(strokes(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '元にもどす' })).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('消しゴムは線の一部だけを消し、名前は残す', async ({ page }) => {
+  await drag(page, [[400, 300], [700, 300]]);
+  await writeName(page, [550, 300], '日本');
+  await tool(page, '消しゴム');
+  await drag(page, [[550, 250], [550, 350]]);
+  await expect(strokes(page)).toHaveCount(2);
+  await expect(labels(page)).toHaveCount(1);
+  await tool(page, '元にもどす');
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+test('名前を直す・動かす・消す', async ({ page }) => {
+  await writeName(page, [500, 300], 'にほん');
+  await page.mouse.click(500, 300);
+  await expect(page.getByRole('textbox', { name: '国の名前' })).toHaveValue('にほん');
+  await page.getByRole('textbox', { name: '国の名前' }).fill('日本');
+  await page.keyboard.press('Enter');
+  await expect(labels(page)).toHaveText(['日本']);
+
+  await drag(page, [[500, 300], [650, 400]]);
+  const box = (await labels(page).boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - 650)).toBeLessThan(3);
+  expect(Math.abs(box.y + box.height / 2 - 400)).toBeLessThan(3);
+
+  await page.mouse.click(650, 400);
+  await page.getByRole('button', { name: 'この名前を消す' }).click();
+  await expect(labels(page)).toHaveCount(0);
+  await tool(page, '元にもどす');
+  await expect(labels(page)).toHaveText(['日本']);
+});
+
+test('空の名前とやめた名前は追加しない。空で直しても元のまま', async ({ page }) => {
+  await writeName(page, [500, 300], '　 ');
+  await expect(labels(page)).toHaveCount(0);
+  await page.mouse.click(500, 300);
+  await expect(page.getByRole('button', { name: 'この名前を消す' })).toBeHidden();
+  await page.getByRole('textbox', { name: '国の名前' }).fill('日本');
+  await page.keyboard.press('Escape');
+  await expect(labels(page)).toHaveCount(0);
+  await writeName(page, [500, 300], '日本');
+  await writeName(page, [500, 300], '');
+  await expect(labels(page)).toHaveText(['日本']);
+});
+
+test('名前は40文字まで。10文字ごとに改行する', async ({ page }) => {
+  await writeName(page, [500, 300], 'あ'.repeat(41));
+  await expect(page.locator('#name-dialog')).toBeVisible();
+  await expect(page.locator('#name-count')).toHaveText('41 / 40文字');
+  await page.getByRole('textbox', { name: '国の名前' }).fill('あ'.repeat(40));
+  await page.getByRole('button', { name: 'できた' }).click();
+  await expect(labels(page).locator('tspan')).toHaveText(Array(4).fill('あ'.repeat(10)));
+});
+
+test('もどす・やり直す・全部消す', async ({ page }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  await writeName(page, [500, 400], '日本');
+  await tool(page, '元にもどす');
+  await expect(labels(page)).toHaveCount(0);
+  await tool(page, 'やり直す');
+  await expect(labels(page)).toHaveCount(1);
+
+  const dialog = page.locator('#clear-dialog');
+  await tool(page, '全部消す');
+  await dialog.getByRole('button', { name: 'やめる' }).click();
+  await expect(labels(page)).toHaveCount(1);
+  await tool(page, '全部消す');
+  await dialog.getByRole('button', { name: '全部消す' }).click();
+  await expect(labels(page)).toHaveCount(0);
+  await expect(strokes(page)).toHaveCount(0);
+  await tool(page, '元にもどす');
+  await expect(labels(page)).toHaveCount(1);
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+test('2本指で拡大でき、描きかけの線は残らない', async ({ page }) => {
+  const before = await scaleOf(page);
+  await pointer(page, 'pointerdown', 11, [500, 300]);
+  await pointer(page, 'pointermove', 11, [520, 300]);
+  await pointer(page, 'pointerdown', 12, [600, 300]);
+  await pointer(page, 'pointermove', 12, [680, 300]);
+  expect(await scaleOf(page)).toBeCloseTo(before * 2, 3);
+  await pointer(page, 'pointerup', 12, [680, 300]);
+  await pointer(page, 'pointermove', 11, [560, 400]);
+  await pointer(page, 'pointerup', 11, [560, 400]);
+  await expect(page.locator('.strokes path')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '元にもどす' })).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('ペンで描いている間は、手のひらが触れても線が続く', async ({ page }) => {
+  const before = await scaleOf(page);
+  await pointer(page, 'pointerdown', 30, [700, 500]); // 手のひらが先に触れる
+  await pointer(page, 'pointerdown', 21, [400, 300], 'pen');
+  await pointer(page, 'pointermove', 21, [450, 300], 'pen');
+  await pointer(page, 'pointerdown', 31, [600, 450]);
+  await pointer(page, 'pointermove', 30, [720, 520]);
+  await pointer(page, 'pointermove', 31, [620, 480]);
+  await pointer(page, 'pointermove', 21, [500, 300], 'pen');
+  await pointer(page, 'pointerup', 31, [620, 480]);
+  await pointer(page, 'pointerup', 21, [500, 300], 'pen');
+  await pointer(page, 'pointerup', 30, [720, 520]);
+  await expect(strokes(page)).toHaveCount(1);
+  expect((await strokes(page).boundingBox())!.width).toBeGreaterThan(95);
+  expect(await scaleOf(page)).toBe(before);
+});
+
+test('指で名前を書く場所に触れても、開いた画面のボタンは押されない', async ({ page }) => {
+  await tool(page, '名前を書く');
+  for (const y of [200, 250, 300]) {
+    await page.touchscreen.tap(500, y);
+    await expect(page.locator('#name-dialog')).toBeVisible();
+    await page.waitForTimeout(100);
+    await expect(page.locator('#name-dialog')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: '国の名前' })).toBeFocused();
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('ホイールで拡大しても、線の太さと文字の大きさは変わらない', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  const width = () =>
+    page.locator('.strokes').evaluate((g) => Number(g.getAttribute('stroke-width'))).then(async (w) => w * (await scaleOf(page)));
+  const text = (await labels(page).boundingBox())!;
+  const before = [await width(), await scaleOf(page)];
+  await page.mouse.move(500, 300);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(() => scaleOf(page)).toBeGreaterThan(before[1]!);
+  expect(await width()).toBeCloseTo(before[0]!);
+  const after = (await labels(page).boundingBox())!;
+  expect(after.width).toBeCloseTo(text.width, 0);
+  expect(after.x).toBeCloseTo(text.x, 0);
+});
+
+test('地図を動かす。世界ボタンで元の広さにもどる', async ({ page }) => {
+  const transform = () => page.locator('#map > g').first().getAttribute('transform');
+  const whole = await transform();
+  await tool(page, 'アジア');
+  const asia = await transform();
+  await tool(page, '地図を動かす');
+  await drag(page, [[500, 400], [450, 380]]);
+  expect(await transform()).not.toBe(asia);
+  await tool(page, '世界');
+  expect(await transform()).toBe(whole);
+  await expect(strokes(page)).toHaveCount(0);
+});
+
+test('別のタブでかいた内容を反映し、消してしまわない', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await writeName(other, [500, 300], 'タイ');
+  await expect(labels(page)).toHaveText(['タイ']);
+  await writeName(page, [700, 400], '日本');
+  await expect(labels(other)).toHaveText(['タイ', '日本']);
+});
+
+test('保存できないときは知らせ、描き続けられる', async ({ page }) => {
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await drag(page, [[400, 300], [600, 300]]);
+  await expect(page.getByRole('status')).toContainText('できませんでした');
+  await drag(page, [[400, 400], [600, 400]]);
+  await expect(strokes(page)).toHaveCount(2);
+});
+
+test('保存データが壊れていたら知らせて、白紙で始める', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('border-line', '{broken'));
+  await page.reload();
+  await expect(page.getByRole('status')).toContainText('前の地図を開けませんでした');
+  await drag(page, [[400, 300], [600, 300]]);
+  await page.reload();
+  await expect(strokes(page)).toHaveCount(1);
+  expect(await page.evaluate(() => Object.values(localStorage))).toContain('{broken');
+});
+
+test('地図だけを1ページに印刷する', async ({ page }) => {
+  await writeName(page, [500, 300], '日本');
+  const pdf = (await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+  const [, width, height] = /\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)/.exec(pdf)!;
+  expect(Number(width)).toBeGreaterThan(Number(height));
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('button', { name: '線を引く' })).toBeHidden();
+  await expect(labels(page)).toBeVisible();
+});
+
+test('ボタンは48px以上', async ({ page }) => {
+  for (const button of await page.locator('.bar button').all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(48);
+    expect(box.height).toBeGreaterThanOrEqual(48);
+  }
+});
+
+test('3年生までに習う漢字以外には、ふりがながある', async ({ page }) => {
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+  });
+  await drag(page, [[400, 300], [600, 300]]);
+  const plain = await page.evaluate(() => {
+    const body = document.body.cloneNode(true) as HTMLElement;
+    body.querySelectorAll('ruby, script, style').forEach((e) => e.remove());
+    return body.textContent!;
+  });
+  // 画面で使っている漢字のうち、1〜3年生で習うもの
+  const learned = '世界白地図線引消名前書動元直北南全部国文字本当新開始';
+  const unknown = [...new Set(plain.match(/\p{Script=Han}/gu))].filter((c) => !learned.includes(c));
+  expect(unknown).toEqual([]);
+  await expect(page.locator('rt')).toHaveText(['ほぞん', 'いん', 'さつ']);
+});
+
+test('外部と通信せず、ファイルを直接開いても動く', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', (r) => requests.push(r.url()));
+  await page.goto(new URL('../dist/index.html', import.meta.url).href);
+  await drag(page, [[400, 300], [600, 300]]);
+  await expect(strokes(page)).toHaveCount(1);
+  expect(requests.filter((url) => /^https?:/.test(url))).toEqual([]);
+  expect(fileURLToPath(page.url())).toContain('index.html');
+});
+
+test('縦向きの画面でも、見えている範囲だけを印刷する', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await tool(page, 'アジア');
+  const [, , width, height] = (await page.locator('#map').getAttribute('viewBox'))!.split(' ').map(Number);
+  await page.emulateMedia({ media: 'print' });
+  const box = (await page.locator('#map').boundingBox())!;
+  expect(box.width / box.height).toBeCloseTo(width! / height!, 2);
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+});
+
+test('地図の外側には、線も名前も書けない', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 600 });
+  await tool(page, '世界');
+  const sea = (await page.locator('.sea').boundingBox())!;
+  expect(sea.x).toBeGreaterThan(200);
+  await drag(page, [[20, 200], [150, 400]]);
+  await expect(strokes(page)).toHaveCount(0);
+  await tool(page, '名前を書く');
+  await page.mouse.click(1580, 300);
+  await expect(page.locator('#name-dialog')).toBeHidden();
+  await tool(page, '線を引く');
+  await drag(page, [[sea.x + 100, 300], [sea.x - 100, 300], [sea.x - 100, 350], [sea.x + 100, 350]]);
+  const line = (await strokes(page).boundingBox())!;
+  expect(Math.abs(line.x - sea.x)).toBeLessThan(3);
+  expect(Math.abs(line.width - 100)).toBeLessThan(5);
+  expect(line.height).toBeLessThan(4); // 線の太さ3pxの分
+});
+
+test('消した場所をもう一度こすっても、もどす回数は増えない', async ({ page }) => {
+  await drag(page, [[400, 300], [700, 330]]);
+  await tool(page, '消しゴム');
+  for (let i = 0; i < 6; i++) await page.mouse.click(553, 315);
+  await expect(strokes(page)).toHaveCount(2);
+  await tool(page, '元にもどす');
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+const storeElsewhere = (page: Page, text: string) =>
+  page.evaluate((text) => {
+    localStorage.setItem('border-line', JSON.stringify({
+      version: 1, strokes: [], labels: [{ id: 'other', x: 700, y: 400, text }],
+    }));
+  }, text);
+
+test('「戻る」で表示された古い画面は、最新の内容に合わせる', async ({ page }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  await storeElsewhere(page, 'タイ');
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(labels(page)).toHaveText(['タイ']);
+  await expect(strokes(page)).toHaveCount(0);
+});
+
+test('画面にもどっても、変わっていなければ「元にもどす」は残る', async ({ page }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await tool(page, '元にもどす');
+  await expect(strokes(page)).toHaveCount(0);
+});
+
+test('保存できていない内容は、別のタブの保存で消えない', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await drag(page, [[400, 300], [600, 300]]);
+  await writeName(other, [500, 400], 'タイ');
+  await expect(page.getByRole('status')).toContainText('別べつの画面で地図が変かわりました');
+  await expect(strokes(page)).toHaveCount(1);
+  await expect(labels(page)).toHaveCount(0);
+});
+
+test('入力中に別のタブで消された名前も、「できた」で登録される', async ({ page, context }) => {
+  await writeName(page, [500, 300], 'にほん');
+  const other = await context.newPage();
+  await other.goto('/');
+  await page.mouse.click(500, 300);
+  await tool(other, '全部消す');
+  await other.locator('#clear-dialog').getByRole('button', { name: '全部消す' }).click();
+  await expect(labels(page)).toHaveCount(0);
+  await page.getByRole('textbox', { name: '国の名前' }).fill('日本');
+  await page.getByRole('button', { name: 'できた' }).click();
+  await expect(labels(page)).toHaveText(['日本']);
+});
+
+const breakSaving = (page: Page) =>
+  page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    Object.assign(window, { restoreSaving: () => (Storage.prototype.setItem = original) });
+  });
+const returnToPage = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('保存に失敗した後に画面へもどっても、消えるという警告が残る', async ({ page }) => {
+  await drag(page, [[400, 200], [600, 200]]);
+  await breakSaving(page);
+  await drag(page, [[400, 300], [600, 300]]);
+  await returnToPage(page);
+  await expect(page.getByRole('status')).toContainText('できませんでした');
+  await expect(page.getByRole('status')).toContainText('消えます');
+  await expect(strokes(page)).toHaveCount(2);
+});
+
+test('保存できなかった画面が後から上書きしても、別のタブの地図は「元にもどす」で取りもどせる', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await breakSaving(page);
+  await drag(page, [[400, 200], [600, 200]]);
+  for (const y of [250, 300, 350]) await drag(other, [[400, y], [600, y]]);
+  await expect(page.getByRole('status')).toContainText('消えます');
+  await page.evaluate(() => (window as unknown as { restoreSaving(): void }).restoreSaving());
+  await drag(page, [[400, 220], [600, 220]]);
+  await expect(strokes(other)).toHaveCount(2);
+  const backups = await page.evaluate(() =>
+    Object.entries(localStorage).filter(([k]) => k !== 'border-line').map(([, v]) => JSON.parse(v).strokes.length));
+  expect(backups).toEqual([3]);
+  await tool(other, '元にもどす');
+  await expect(strokes(other)).toHaveCount(3);
+});
+
+for (const [how, spoil] of [
+  ['消えて', () => localStorage.removeItem('border-line')],
+  ['壊れて', () => localStorage.setItem('border-line', '{broken')],
+] as const) {
+  test(`開いている間に保存データが${how}も、画面の地図を保存し直す`, async ({ page }) => {
+    await drag(page, [[400, 300], [600, 300]]);
+    await page.evaluate(spoil);
+    await returnToPage(page);
+    await page.reload();
+    await expect(strokes(page)).toHaveCount(1);
+  });
+}
+
+test('大きな保存データが壊れていても、また保存できる', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('border-line', '{' + 'x'.repeat(3e6)));
+  await page.reload();
+  await drag(page, [[400, 300], [600, 300]]);
+  await page.reload();
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+test('ボタンの上で2本指を広げても、ページは拡大されない', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({
+    baseURL, viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto('/');
+  const cdp = await context.newCDPSession(page);
+  for (const [x, y] of [[300, 32], [300, 788], [680, 788]] as XY[]) {
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', gap = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: gap ? [{ x: x - gap, y, id: 1 }, { x: x + gap, y, id: 2 }] : [],
+      });
+    await touch('touchStart', 20);
+    for (let gap = 30; gap <= 150; gap += 10) await touch('touchMove', gap);
+    await touch('touchEnd');
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+  }
+  await context.close();
+});
+
+test('開いている別のタブがあるとき、保存データが消えても書きもどす', async ({ page, context }) => {
+  await drag(page, [[400, 300], [600, 300]]);
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.evaluate(() => localStorage.setItem('border-line', '{broken'));
+  await other.reload(); // 壊れたデータを片づけて白紙で始まる
+  await expect(strokes(other)).toHaveCount(1); // 残っていたタブの地図がもどる
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+for (const [when, touchAt, liftAt] of [
+  ['描いている途中に触れて離れた', 1, 2],
+  ['描いている途中に触れ、ペンより後に離れた', 1, 4],
+  ['ペンより先に触れ、途中で離れた', 0, 2],
+  ['ペンより先に触れ、ペンより後に離れた', 0, 4],
+] as const) {
+  test(`手のひらがボタンに${when}とき、線は消えずボタンも動かない`, async ({ page, context }) => {
+    const transform = () => page.locator('#map > g').first().getAttribute('transform');
+    const before = await transform();
+    const cdp = await context.newCDPSession(page);
+    const box = (await page.getByRole('button', { name: 'アジア' }).boundingBox())!;
+    const palm = { x: box.x + 20, y: box.y + 20, id: 5 };
+    const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y = 600) =>
+      cdp.send('Input.dispatchMouseEvent', {
+        type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen',
+      });
+    const steps = [
+      () => pen('mousePressed', 400),
+      () => pen('mouseMoved', 500),
+      () => pen('mouseMoved', 600),
+      () => pen('mouseReleased', 600),
+    ];
+    for (let i = 0; i <= steps.length; i++) {
+      if (i === touchAt) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [palm] });
+      if (i === liftAt) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await steps[i]?.();
+    }
+    await expect(strokes(page)).toHaveCount(1);
+    await page.waitForTimeout(100);
+    expect(await transform()).toBe(before);
+    const line = (await strokes(page).boundingBox())!;
+    expect(line.width).toBeGreaterThan(195);
+
+    // 描き終わった後は、ペンでも指でもボタンを使える
+    await pen('mousePressed', palm.x, palm.y);
+    await pen('mouseReleased', palm.x, palm.y);
+    await expect.poll(transform).not.toBe(before);
+    await page.getByRole('button', { name: '世界', exact: true }).tap();
+    await expect.poll(transform).toBe(before);
+  });
+}
+
+test('線を引いた後に、キーボードでもボタンを押せる', async ({ page }) => {
+  await page.getByRole('button', { name: '線を引く' }).tap();
+  await pointer(page, 'pointerdown', 21, [400, 300], 'pen');
+  await pointer(page, 'pointermove', 21, [500, 300], 'pen');
+  await pointer(page, 'pointerup', 21, [500, 300], 'pen');
+  await expect(strokes(page)).toHaveCount(1);
+  await page.getByRole('button', { name: '元にもどす' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(strokes(page)).toHaveCount(0);
+});
