@@ -15,8 +15,10 @@ import { clampView, fitBox, panBy, toMap, zoomAt, type Size, type View } from '.
 type Tool = 'line' | 'erase' | 'name' | 'move';
 type Region = keyof typeof map.regions;
 
-/** これより短い動きは、描いたのではなく触れただけとみなす（px） */
-const TAP_DISTANCE = 6;
+/** 書いた名前の上では、これより短い動きを、動かすのではなく触れただけとみなす（px）。指先は数 px ずれる */
+const TAP_DISTANCE = 12;
+/** 何もない場所には動かすものがないので、大きめのずれまで触れただけとみなす（px） */
+const EMPTY_TAP_DISTANCE = 40;
 const MIN_LINE = 3;
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
@@ -428,6 +430,7 @@ function eraseLine(start: Point): Action {
 function writeName(start: Point, target: EventTarget | null): Action {
   const id = renderer.labelAt(target);
   const label = history.present.labels.find((l) => l.id === id);
+  const tapDistance = label ? TAP_DISTANCE : EMPTY_TAP_DISTANCE;
   let last = start;
   let isDrag = false;
   const moved = () => {
@@ -448,7 +451,7 @@ function writeName(start: Point, target: EventTarget | null): Action {
   return {
     move(points) {
       last = points.at(-1)!;
-      isDrag ||= Math.hypot(last[0] - start[0], last[1] - start[1]) > TAP_DISTANCE;
+      isDrag ||= Math.hypot(last[0] - start[0], last[1] - start[1]) > tapDistance;
       if (isDrag && label) renderer.setDoc({ ...history.present, labels: moved() });
     },
     end() {

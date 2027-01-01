@@ -41,6 +41,8 @@ export function attachGestures(svg: SVGSVGElement, handlers: GestureHandlers) {
     // ペンで描いている間に触れた手のひらは無視する
     if (isTouch && active?.isPen) return;
     if (isTouch) {
+      // ほかに触れている指はない。離した知らせが届かなかった指が残っていたら忘れる
+      if (event.isPrimary) touches.clear();
       if (touches.size === 2) return;
       touches.set(event.pointerId, position(event));
     } else {
