@@ -39,6 +39,7 @@ function parse(raw: string): Doc | null {
   }
 }
 
+const backupKey = () => `${STORAGE_KEY}-backup-${Date.now()}`;
 const serialize = (doc: Doc) => JSON.stringify({ version: VERSION, ...doc });
 
 /** same: 変わっていない / changed: 別の画面が保存した地図がある / lost: 消えたか、壊れて読めない */
@@ -64,7 +65,7 @@ export class MapStore {
     if (raw === null) return { doc: EMPTY, status: 'empty' };
     const doc = parse(raw);
     if (!doc) {
-      if (this.#backUp(raw) === null) return { doc: EMPTY, status: 'locked' };
+      if (!this.#copyToBackup(raw) && !this.#moveToBackup(raw)) return { doc: EMPTY, status: 'locked' };
       // 次に開くときは白紙から始め、控えが増えないようにする
       this.#store?.removeItem(STORAGE_KEY);
       return { doc: EMPTY, status: 'recovered' };
@@ -78,18 +79,20 @@ export class MapStore {
     const next = serialize(doc);
     const current = this.#read();
     const isForeign = current !== null && current !== this.#known && current !== next;
-    const backup = isForeign ? this.#backUp(current) : null;
-    if (isForeign && !backup) return false;
+    let copy: string | null = null;
+    if (isForeign) {
+      copy = this.#copyToBackup(current);
+      // 読める地図は、控えを写せる空きがなければ上書きしない。
+      // 一度でも消すと、書きもどせずに失うおそれがある
+      if (!copy && (parse(current) || !this.#moveToBackup(current))) return false;
+    }
     try {
       this.#store.setItem(STORAGE_KEY, next);
       this.#known = next;
       return true;
     } catch {
-      if (backup) {
-        // 上書きできなかったので、控えをやめて元の状態にもどす。移していた場合は元の場所へ書き直す
-        this.#store.removeItem(backup);
-        if (this.#read() === null) this.#store.setItem(STORAGE_KEY, current!);
-      }
+      // 元の地図はそのまま残っているので、写した控えはいらない
+      if (copy) this.#store.removeItem(copy);
       return false;
     }
   }
@@ -117,29 +120,33 @@ export class MapStore {
     }
   }
 
-  /** 控えを残して、そのキーを返す。できなければ元のままにして null を返す */
-  #backUp(raw: string): string | null {
-    const store = this.#store!;
-    const key = `${STORAGE_KEY}-backup-${Date.now()}`;
+  /** 元のデータを残したまま控えを作り、そのキーを返す。空きがなければ null */
+  #copyToBackup(raw: string): string | null {
+    const key = backupKey();
     try {
-      store.setItem(key, raw);
+      this.#store!.setItem(key, raw);
       return key;
     } catch {
-      // 二重に置く空きがない。写すのではなく移す
+      return null;
     }
+  }
+
+  /** 壊れたデータを、二重に置く空きがなくても残せるよう控えに移す。できなければ元にもどす */
+  #moveToBackup(raw: string): boolean {
+    const store = this.#store!;
     try {
       // 同じ内容を書き直せるか試し、まったく書けない状態で消してしまうのを防ぐ
       store.setItem(STORAGE_KEY, raw);
       store.removeItem(STORAGE_KEY);
+      store.setItem(backupKey(), raw);
+      return true;
     } catch {
-      return null;
-    }
-    try {
-      store.setItem(key, raw);
-      return key;
-    } catch {
-      store.setItem(STORAGE_KEY, raw);
-      return null;
+      try {
+        store.setItem(STORAGE_KEY, raw);
+      } catch {
+        // 一瞬の間に別のタブが空きを使った。もともと読めないデータなので、あきらめる
+      }
+      return false;
     }
   }
 }
