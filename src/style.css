@@ -160,7 +160,6 @@ main {
 
 .strokes path {
   fill: none;
-  stroke: var(--pen);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -235,7 +234,7 @@ dialog h1 {
   font-size: 1.25rem;
 }
 
-dialog input {
+dialog input:not([type='color']) {
   width: 100%;
   min-height: 52px;
   padding: 8px 12px;
@@ -256,6 +255,55 @@ dialog input {
 #name-count.over {
   color: var(--pen);
   font-weight: 700;
+}
+
+/* 線の色 */
+.chip {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  outline: 1px solid #8b98a2;
+  background: var(--color);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+
+.swatches button {
+  justify-content: flex-start;
+}
+
+#color-other {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  margin-top: 8px;
+  padding: 4px 4px 4px 14px;
+  border: 2px solid #b9c2c9;
+  border-radius: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#color-other.current {
+  border-color: var(--selected);
+  box-shadow: 0 0 0 2px var(--selected);
+}
+
+#color-input {
+  width: 96px;
+  height: 48px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 
 .actions {

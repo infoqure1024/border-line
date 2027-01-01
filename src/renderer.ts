@@ -1,5 +1,5 @@
 import map from './map-data.json';
-import type { Doc, Label, Point, Stroke } from './model';
+import { DEFAULT_COLOR, type Doc, type Label, type Point, type Stroke } from './model';
 import { wrapName } from './text';
 import { printArea, toScreen, type Size, type View } from './viewport';
 
@@ -86,9 +86,10 @@ export class Renderer {
     this.#setLabels(labels);
   }
 
-  setLive(points: readonly Point[] | null) {
+  setLive(points: readonly Point[] | null, color = DEFAULT_COLOR) {
     if (points && points.length > 1) {
       this.#live.setAttribute('d', pathData(points));
+      this.#live.setAttribute('stroke', color);
       this.#strokes.append(this.#live);
     } else {
       this.#live.remove();
@@ -116,9 +117,9 @@ export class Renderer {
       element.remove();
       this.#strokeElements.delete(id);
     }
-    for (const { id, points } of strokes) {
+    for (const { id, points, color = DEFAULT_COLOR } of strokes) {
       if (this.#strokeElements.has(id)) continue;
-      const element = create('path', { d: pathData(points) });
+      const element = create('path', { d: pathData(points), stroke: color });
       this.#strokeElements.set(id, element);
       this.#strokes.append(element);
     }

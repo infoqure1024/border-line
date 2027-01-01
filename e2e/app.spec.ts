@@ -277,7 +277,7 @@ test('3年生までに習う漢字以外には、ふりがながある', async (
     return body.textContent!;
   });
   // 画面で使っている漢字のうち、1〜3年生で習うもの
-  const learned = '世界白地図線引消名前書動元直北南全部国文字本当新開始';
+  const learned = '世界白地図線引消名前書動元直北南全部国文字本当新開始色赤茶緑青黒';
   const unknown = [...new Set(plain.match(/\p{Script=Han}/gu))].filter((c) => !learned.includes(c));
   expect(unknown).toEqual([]);
   await expect(page.locator('rt')).toHaveText(['ほぞん', 'いん', 'さつ']);
@@ -545,4 +545,65 @@ test('線を引いた後に、キーボードでもボタンを押せる', async
   await page.getByRole('button', { name: '元にもどす' }).focus();
   await page.keyboard.press('Enter');
   await expect(strokes(page)).toHaveCount(0);
+});
+
+const color = (page: Page, name: string) =>
+  page.locator('#color-dialog').getByRole('button', { name, exact: true }).click();
+
+test('線の色を変えると、次に引く線だけがその色になり、開き直しても残る', async ({ page }) => {
+  await drag(page, [[400, 250], [600, 250]]);
+  await tool(page, '線の色');
+  await color(page, '青');
+  await expect(page.locator('#color-dialog')).toBeHidden();
+  await page.mouse.move(400, 350);
+  await page.mouse.down();
+  await page.mouse.move(600, 350, { steps: 8 });
+  await expect(page.locator('.strokes .live')).toHaveCSS('stroke', 'rgb(31, 79, 209)');
+  await page.mouse.up();
+  const check = async () => {
+    await expect(strokes(page).nth(0)).toHaveCSS('stroke', 'rgb(200, 16, 46)');
+    await expect(strokes(page).nth(1)).toHaveCSS('stroke', 'rgb(31, 79, 209)');
+  };
+  await check();
+  await page.reload();
+  await check();
+  // 最後に引いた線の色から続けられる
+  await drag(page, [[400, 450], [600, 450]]);
+  await expect(strokes(page).nth(2)).toHaveCSS('stroke', 'rgb(31, 79, 209)');
+});
+
+test('「ほかの色」で自由に色を作れる', async ({ page }) => {
+  await tool(page, '線の色');
+  await page.getByLabel('ほかの色').fill('#12ab34');
+  await page.locator('#color-dialog').getByRole('button', { name: 'とじる' }).click();
+  await drag(page, [[400, 300], [700, 300]]);
+  await expect(strokes(page)).toHaveCSS('stroke', 'rgb(18, 171, 52)');
+  await tool(page, '消しゴム');
+  await drag(page, [[550, 250], [550, 350]]);
+  await expect(strokes(page)).toHaveCount(2);
+  for (const i of [0, 1]) await expect(strokes(page).nth(i)).toHaveCSS('stroke', 'rgb(18, 171, 52)');
+});
+
+test('色を決めると線を引く道具にもどり、変えずにとじると道具はそのまま', async ({ page }) => {
+  const line = page.getByRole('button', { name: '線を引く' });
+  await tool(page, '消しゴム');
+  await tool(page, '線の色');
+  await expect(page.getByRole('button', { name: '赤', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#color-dialog').getByRole('button', { name: 'とじる' }).click();
+  await expect(line).toHaveAttribute('aria-pressed', 'false');
+  await tool(page, '線の色');
+  await color(page, '緑');
+  await expect(line).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('色の情報がない前の版の地図は、赤い線で開く', async ({ page }) => {
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'border-line',
+      JSON.stringify({ version: 1, strokes: [{ id: 'a', points: [[500, 400], [900, 400]] }], labels: [] }),
+    ),
+  );
+  await page.reload();
+  await expect(strokes(page)).toHaveCSS('stroke', 'rgb(200, 16, 46)');
+  await expect(page.locator('#notice')).toBeHidden();
 });

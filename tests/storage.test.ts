@@ -184,3 +184,20 @@ test('壊れたデータを移す瞬間に空きがなくなっても、落ち�
   expect(maps.open()).toEqual({ doc: EMPTY, status: 'locked' });
   expect(maps.save(doc)).toBe(false);
 });
+
+test('線の色を保存でき、色のない前の版の線もそのまま読める', () => {
+  const store = new MemoryStore();
+  const points = [[1, 2], [3, 4]] as const;
+  const colored: Doc = { strokes: [{ id: 'a', points }, { id: 'b', points, color: '#12ab34' }], labels: [] };
+  new MapStore(store).save(colored);
+  expect(new MapStore(store).open()).toEqual({ doc: colored, status: 'ok' });
+});
+
+test.each(['red', '#12345', 5, null])('色として読めない値（%s）は、壊れたデータとして扱う', (color) => {
+  const store = new MemoryStore();
+  store.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ version: 1, strokes: [{ id: 'a', points: [[0, 0], [1, 1]], color }], labels: [] }),
+  );
+  expect(new MapStore(store).open().status).toBe('recovered');
+});
