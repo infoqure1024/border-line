@@ -277,10 +277,10 @@ test('3年生までに習う漢字以外には、ふりがながある', async (
     return body.textContent!;
   });
   // 画面で使っている漢字のうち、1〜3年生で習うもの
-  const learned = '世界白地図線引消名前書動元直北南全部国文字本当新開始色赤茶緑青黒';
+  const learned = '世界白地図線引消名前書動元直北南全部国文字本当新開始色赤茶緑青黒定目同';
   const unknown = [...new Set(plain.match(/\p{Script=Han}/gu))].filter((c) => !learned.includes(c));
   expect(unknown).toEqual([]);
-  await expect(page.locator('rt')).toHaveText(['ほぞん', 'いん', 'さつ']);
+  await expect(page.locator('rt')).toHaveText(['ほぞん', 'せっ', 'いん', 'さつ', 'せっ']);
 });
 
 test('外部と通信せず、ファイルを直接開いても動く', async ({ page }) => {
@@ -606,4 +606,48 @@ test('色の情報がない前の版の地図は、赤い線で開く', async ({
   await page.reload();
   await expect(strokes(page)).toHaveCSS('stroke', 'rgb(200, 16, 46)');
   await expect(page.locator('#notice')).toBeHidden();
+});
+
+const joint = (page: Page) => page.getByRole('switch', { name: '線のつなぎ目をなめらかにする' });
+const closeSettings = (page: Page) =>
+  page.locator('#settings-dialog').getByRole('button', { name: 'とじる' }).click();
+
+test('線を継ぎ足すと1本につながり、「元にもどす」で継ぎ足す前にもどる', async ({ page }) => {
+  await drag(page, [[300, 300], [500, 300]]);
+  const before = await strokes(page).getAttribute('d');
+  await drag(page, [[506, 306], [700, 330]]);
+  await expect(strokes(page)).toHaveCount(1);
+  const box = (await strokes(page).boundingBox())!;
+  expect(Math.abs(box.x - 300)).toBeLessThan(4);
+  expect(Math.abs(box.x + box.width - 700)).toBeLessThan(4);
+  await page.getByRole('button', { name: '元にもどす' }).click();
+  await expect(strokes(page)).toHaveAttribute('d', before!);
+  await page.getByRole('button', { name: 'やり直す' }).click();
+  await page.reload();
+  await expect(strokes(page)).toHaveCount(1);
+});
+
+test('設定でオフにすると継ぎ足してもつながらず、開き直しても、別のタブでもオフのまま', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await page.bringToFront();
+  await page.locator('#settings').click();
+  await expect(joint(page)).toBeChecked();
+  await page.getByText('線のつなぎ目をなめらかにする').click();
+  await expect(joint(page)).not.toBeChecked();
+  await closeSettings(page);
+  await drag(page, [[300, 300], [500, 300]]);
+  await drag(page, [[506, 306], [700, 330]]);
+  await expect(strokes(page)).toHaveCount(2);
+
+  await page.reload();
+  await page.locator('#settings').click();
+  await expect(joint(page)).not.toBeChecked();
+  await other.locator('#settings').click();
+  await expect(joint(other)).not.toBeChecked();
+  await joint(page).press('Space');
+  await expect(joint(page)).toBeChecked();
+  await closeSettings(page);
+  await drag(page, [[706, 334], [800, 400]]);
+  await expect(strokes(page)).toHaveCount(2);
 });

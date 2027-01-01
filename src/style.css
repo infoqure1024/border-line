@@ -234,7 +234,7 @@ dialog h1 {
   font-size: 1.25rem;
 }
 
-dialog input:not([type='color']) {
+#name-input {
   width: 100%;
   min-height: 52px;
   padding: 8px 12px;
@@ -255,6 +255,68 @@ dialog input:not([type='color']) {
 #name-count.over {
   color: var(--pen);
   font-weight: 700;
+}
+
+/* 設定 */
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.switch input {
+  flex: none;
+  appearance: none;
+  position: relative;
+  width: 60px;
+  height: 34px;
+  margin: 0;
+  border: 2px solid #6b7a85;
+  border-radius: 17px;
+  background: #6b7a85;
+  cursor: pointer;
+}
+
+.switch input::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 26px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.15s;
+}
+
+.switch input:checked {
+  border-color: var(--selected);
+  background: var(--selected);
+}
+
+.switch input:checked::before {
+  translate: 26px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch input::before {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .switch input::before {
+    background: ButtonText;
+  }
+  .switch input:checked::before {
+    background: Highlight;
+  }
+}
+
+#smooth-note {
+  margin: 4px 0 0;
 }
 
 /* 線の色 */

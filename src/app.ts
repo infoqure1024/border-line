@@ -1,9 +1,11 @@
 import { erase, exitPoint, pathLength, smooth } from './geometry';
 import { attachGestures } from './gestures';
 import { History } from './history';
+import { join } from './join';
 import map from './map-data.json';
 import { DEFAULT_COLOR, EMPTY, newId, type Doc, type Label, type Point, type Stroke } from './model';
 import { ERASER_RADIUS, Renderer } from './renderer';
+import { loadSettings, saveSettings, SETTINGS_KEY } from './settings';
 import { MapStore, STORAGE_KEY } from './storage';
 import { cleanName, countChars, MAX_NAME } from './text';
 import { clampView, fitBox, panBy, toMap, zoomAt, type Size, type View } from './viewport';
@@ -21,15 +23,14 @@ const renderer = new Renderer(svg);
 
 // ---- 保存 ----
 
-const maps = new MapStore(
-  (() => {
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  })(),
-);
+const localStore = (() => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+})();
+const maps = new MapStore(localStore);
 
 const loaded = maps.open();
 /** いまの地図が保存できていない */
@@ -151,6 +152,16 @@ colorInput.addEventListener('input', () => {
   setTool('line');
 });
 
+// ---- 設定 ----
+
+const settingsDialog = $<HTMLDialogElement>('#settings-dialog');
+const smoothInput = $<HTMLInputElement>('#smooth-joints');
+
+const showSettings = () => (smoothInput.checked = loadSettings(localStore).smoothJoints);
+smoothInput.addEventListener('change', () =>
+  saveSettings(localStore, { smoothJoints: smoothInput.checked }),
+);
+
 // ---- 国の名前 ----
 
 const nameDialog = $<HTMLDialogElement>('#name-dialog');
@@ -228,7 +239,13 @@ function drawLine(start: Point): Action {
       renderer.setLive(null);
       if (pathLength(points) * view.scale < MIN_LINE) return;
       const smoothed = smooth(points, 1 / view.scale).map(round);
-      commit({ strokes: [...history.present.strokes, { id: newId(), points: smoothed, color }] });
+      const { strokes } = history.present;
+      const added = { id: newId(), points: smoothed, color };
+      commit({
+        strokes: smoothInput.checked
+          ? join(strokes, added, 1 / view.scale, map)
+          : [...strokes, added],
+      });
     },
     cancel: () => renderer.setLive(null),
   };
@@ -398,6 +415,7 @@ for (const name of Object.keys(map.regions) as Region[]) {
   onClick(`[data-region="${name}"]`, () => setView(fitBox(map.regions[name], size, map)));
 }
 onClick('#color', () => colorDialog.showModal());
+onClick('#settings', () => settingsDialog.showModal());
 const zoomCenter = (factor: number) =>
   setView(zoomAt(view, size, map, [size.width / 2, size.height / 2], factor));
 onClick('#zoom-in', () => zoomCenter(1.5));
@@ -447,6 +465,7 @@ function syncWithStore() {
 }
 
 window.addEventListener('storage', (event) => {
+  if (event.key === SETTINGS_KEY) showSettings();
   // key が null のときは、保存場所がまるごと消された
   if (event.key !== STORAGE_KEY && event.key !== null) return;
   // 別のタブが控えを移す間、一瞬だけ消えて見えることがある。少し待ち、消えたままかを見る
@@ -463,4 +482,5 @@ document.addEventListener('visibilitychange', () => {
 
 setTool('line');
 setColor(color);
+showSettings();
 refresh();

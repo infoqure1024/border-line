@@ -25,7 +25,7 @@ Node.js 22 以上が必要です。
 | `npm run build` | `dist/index.html` を作成 |
 | `npm run build:map` | 地図データ `src/map-data.json` を作り直す |
 
-保存データは localStorage の `border-line` にあります。壊れて読めないデータや、別のタブの地図を上書きするときの元の地図は、`border-line-backup-<時刻>` に残ります。
+保存データは localStorage の `border-line` に、設定は `border-line-settings` にあります。壊れて読めないデータや、別のタブの地図を上書きするときの元の地図は、`border-line-backup-<時刻>` に残ります。
 
 設計は [docs/superpowers/specs](docs/superpowers/specs/2026-12-29-hakuchizu-app-design.md) にあります。
 
