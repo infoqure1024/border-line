@@ -471,3 +471,56 @@ test('開いている別のタブがあるとき、保存データが消えて�
   await expect(strokes(other)).toHaveCount(1); // 残っていたタブの地図がもどる
   await expect(strokes(page)).toHaveCount(1);
 });
+
+for (const [when, touchAt, liftAt] of [
+  ['描いている途中に触れて離れた', 1, 2],
+  ['描いている途中に触れ、ペンより後に離れた', 1, 4],
+  ['ペンより先に触れ、途中で離れた', 0, 2],
+  ['ペンより先に触れ、ペンより後に離れた', 0, 4],
+] as const) {
+  test(`手のひらがボタンに${when}とき、線は消えずボタンも動かない`, async ({ page, context }) => {
+    const transform = () => page.locator('#map > g').first().getAttribute('transform');
+    const before = await transform();
+    const cdp = await context.newCDPSession(page);
+    const box = (await page.getByRole('button', { name: 'アジア' }).boundingBox())!;
+    const palm = { x: box.x + 20, y: box.y + 20, id: 5 };
+    const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y = 600) =>
+      cdp.send('Input.dispatchMouseEvent', {
+        type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen',
+      });
+    const steps = [
+      () => pen('mousePressed', 400),
+      () => pen('mouseMoved', 500),
+      () => pen('mouseMoved', 600),
+      () => pen('mouseReleased', 600),
+    ];
+    for (let i = 0; i <= steps.length; i++) {
+      if (i === touchAt) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [palm] });
+      if (i === liftAt) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await steps[i]?.();
+    }
+    await expect(strokes(page)).toHaveCount(1);
+    await page.waitForTimeout(100);
+    expect(await transform()).toBe(before);
+    const line = (await strokes(page).boundingBox())!;
+    expect(line.width).toBeGreaterThan(195);
+
+    // 描き終わった後は、ペンでも指でもボタンを使える
+    await pen('mousePressed', palm.x, palm.y);
+    await pen('mouseReleased', palm.x, palm.y);
+    await expect.poll(transform).not.toBe(before);
+    await page.getByRole('button', { name: '世界', exact: true }).tap();
+    await expect.poll(transform).toBe(before);
+  });
+}
+
+test('線を引いた後に、キーボードでもボタンを押せる', async ({ page }) => {
+  await page.getByRole('button', { name: '線を引く' }).tap();
+  await pointer(page, 'pointerdown', 21, [400, 300], 'pen');
+  await pointer(page, 'pointermove', 21, [500, 300], 'pen');
+  await pointer(page, 'pointerup', 21, [500, 300], 'pen');
+  await expect(strokes(page)).toHaveCount(1);
+  await page.getByRole('button', { name: '元にもどす' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(strokes(page)).toHaveCount(0);
+});

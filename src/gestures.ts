@@ -14,6 +14,7 @@ export interface GestureHandlers {
 export function attachGestures(svg: SVGSVGElement, handlers: GestureHandlers) {
   const touches = new Map<number, Point>();
   let active: { id: number; isPen: boolean } | null = null;
+  let penStrokes = 0;
 
   const position = (event: PointerEvent): Point => {
     const box = svg.getBoundingClientRect();
@@ -54,6 +55,7 @@ export function attachGestures(svg: SVGSVGElement, handlers: GestureHandlers) {
     cancelActive();
     if (touches.size === 2) return;
     active = { id: event.pointerId, isPen: event.pointerType === 'pen' };
+    if (active.isPen) penStrokes++;
     handlers.start(position(event), event.target);
   });
 
@@ -80,9 +82,22 @@ export function attachGestures(svg: SVGSVGElement, handlers: GestureHandlers) {
   };
   svg.addEventListener('pointerup', (event) => finish(event, true));
   svg.addEventListener('pointercancel', (event) => finish(event, false));
+  // 離した知らせが届かなくても、描いている途中のままにしない
+  svg.addEventListener('lostpointercapture', (event) => finish(event, true));
 
   // iPad の手書き文字入力（スクリブル）が、ペンの線を横取りしないようにする
   svg.addEventListener('touchmove', (event) => event.preventDefault(), { passive: false });
   // 指を離した後に届くクリックが、開いたばかりの入力画面のボタンを押さないようにする
   svg.addEventListener('touchend', (event) => event.preventDefault(), { passive: false });
+
+  return {
+    /** ペンで描いている途中か */
+    get isPenActive() {
+      return active?.isPen ?? false;
+    },
+    /** これまでにペンで描き始めた回数 */
+    get penStrokes() {
+      return penStrokes;
+    },
+  };
 }

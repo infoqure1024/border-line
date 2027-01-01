@@ -297,7 +297,7 @@ const cancelAction = () => {
   action = null;
 };
 
-attachGestures(svg, {
+const gestures = attachGestures(svg, {
   start(at, target) {
     action = actions[tool](at, target);
   },
@@ -342,8 +342,16 @@ svg.addEventListener('pointerleave', () => renderer.setEraser(null));
 
 function onClick(selector: string, handler: () => void) {
   const button = $<HTMLButtonElement>(selector);
-  button.addEventListener('click', () => {
+  // ボタンに触れてから離れるまでの間にペンで描いていたら、手のひらが当たったとみなす
+  let pressedAt: number | null = null;
+  button.addEventListener('pointerdown', () => {
+    pressedAt = gestures.isPenActive ? null : gestures.penStrokes;
+  });
+  button.addEventListener('click', (event) => {
     if (button.getAttribute('aria-disabled') === 'true') return;
+    // キーボードで押したときは detail が 0 で、pointerdown は届かない
+    const isPalm = event.detail > 0 && pressedAt !== gestures.penStrokes;
+    if (gestures.isPenActive || isPalm) return;
     // 別の指で描いている途中なら、その線はやめる
     cancelAction();
     handler();
