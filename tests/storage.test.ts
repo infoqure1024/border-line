@@ -157,3 +157,30 @@ test.each([
   expect([...store.data]).toEqual([[STORAGE_KEY, theirs]]);
   expect(new MapStore(store).open()).toEqual({ doc: named('あ'.repeat(520)), status: 'ok' });
 });
+
+/** 何かを消して空きができた瞬間に、別のタブがその空きを使ってしまう保存場所 */
+class RacingStore extends MemoryStore {
+  override removeItem(key: string) {
+    super.removeItem(key);
+    this.limit = [...this.data].reduce((sum, [k, v]) => sum + k.length + v.length, 0);
+  }
+}
+
+test.each([1000, 1600])('保存に失敗した瞬間に空きがなくなっても、別のタブの地図は消えない（上限%d文字）', (limit) => {
+  const store = new RacingStore();
+  store.limit = limit;
+  const other = new MapStore(store);
+  const mine = new MapStore(store);
+  other.save(named('あ'.repeat(520)));
+  expect(mine.save(named('い'.repeat(limit === 1000 ? 420 : 900)))).toBe(false);
+  expect(new MapStore(store).open()).toEqual({ doc: named('あ'.repeat(520)), status: 'ok' });
+});
+
+test('壊れたデータを移す瞬間に空きがなくなっても、落ちずに始められる', () => {
+  const store = new RacingStore();
+  store.setItem(STORAGE_KEY, '{' + 'x'.repeat(700));
+  store.limit = 1000;
+  const maps = new MapStore(store);
+  expect(maps.open()).toEqual({ doc: EMPTY, status: 'locked' });
+  expect(maps.save(doc)).toBe(false);
+});
