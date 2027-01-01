@@ -70,3 +70,27 @@ export const fitBox = ([x0, y0, x1, y1]: readonly number[], size: Size, map: Siz
     size,
     map,
   );
+
+/**
+ * 印刷する範囲（地図の座標）。見えている範囲から地図の外側の余白を除き、
+ * 用紙が余らないよう、地図のある限り用紙の縦横の比 ratio まで広げる
+ */
+export function printArea(view: View, size: Size, map: Size, ratio: number) {
+  const visible = (center: number, screen: number, length: number) => {
+    const half = screen / view.scale / 2;
+    return [Math.max(0, center - half), Math.min(length, center + half)] as const;
+  };
+  const [x0, x1] = visible(view.cx, size.width, map.width);
+  const [y0, y1] = visible(view.cy, size.height, map.height);
+  const width = Math.min(map.width, Math.max(x1 - x0, (y1 - y0) * ratio));
+  const height = Math.min(map.height, Math.max(y1 - y0, (x1 - x0) / ratio));
+  // 真ん中を保って広げ、地図の端を越える分は反対側へずらす
+  const start = (from: number, to: number, length: number, max: number) =>
+    Math.max(0, Math.min(max - length, (from + to - length) / 2));
+  return {
+    x: start(x0, x1, width, map.width),
+    y: start(y0, y1, height, map.height),
+    width,
+    height,
+  };
+}

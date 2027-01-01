@@ -1,11 +1,13 @@
 import map from './map-data.json';
 import type { Doc, Label, Point, Stroke } from './model';
 import { wrapName } from './text';
-import { toScreen, type Size, type View } from './viewport';
+import { printArea, toScreen, type Size, type View } from './viewport';
 
 const LINE_WIDTH = 3;
 const COAST_WIDTH = 1;
 const LINE_HEIGHT = 20;
+/** A4横。高さは、端数で2ページ目に送られないよう 1mm 小さくする（style.css の --paper-height と同じ） */
+const PAPER_RATIO = 297 / 209;
 export const ERASER_RADIUS = 14;
 
 function create<K extends keyof SVGElementTagNameMap>(
@@ -32,8 +34,10 @@ export class Renderer {
   });
   readonly #land = create('g', { class: 'land' });
   readonly #strokes = create('g', { class: 'strokes' });
-  readonly #world = create('g', {}, this.#sea, this.#land, this.#strokes);
+  readonly #world = create('g', { class: 'world' }, this.#sea, this.#land, this.#strokes);
   readonly #labels = create('g', { class: 'labels' });
+  /** 印刷のときだけ、印刷する範囲が紙いっぱいになるよう拡大する（style.css） */
+  readonly #paper = create('g', { class: 'paper' }, this.#world, this.#labels);
   readonly #live = create('path', { class: 'live' });
   readonly #eraser = create('circle', { class: 'eraser', r: ERASER_RADIUS });
   readonly #strokeElements = new Map<string, SVGPathElement>();
@@ -44,7 +48,7 @@ export class Renderer {
   constructor(svg: SVGSVGElement) {
     this.#svg = svg;
     this.#land.append(...map.land.map((d) => create('path', { d })));
-    svg.append(this.#world, this.#labels, this.#eraser);
+    svg.append(this.#paper, this.#eraser);
     this.setEraser(null);
   }
 
@@ -52,13 +56,29 @@ export class Renderer {
     this.#view = view;
     this.#size = size;
     this.#svg.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`);
-    // 印刷のときに、画面と同じ縦横の比にするために使う
-    this.#svg.style.setProperty('--ratio', String(size.width / size.height));
+    this.#setPaper();
     const [x, y] = toScreen(view, size, [0, 0]);
     this.#world.setAttribute('transform', `translate(${x} ${y}) scale(${view.scale})`);
     this.#land.setAttribute('stroke-width', String(COAST_WIDTH / view.scale));
     this.#strokes.setAttribute('stroke-width', String(LINE_WIDTH / view.scale));
     for (const { label, element } of this.#labelElements.values()) this.#place(label, element);
+  }
+
+  #setPaper() {
+    const { width, height } = this.#size;
+    const area = printArea(this.#view, this.#size, map, PAPER_RATIO);
+    const [x, y] = toScreen(this.#view, this.#size, [area.x, area.y]);
+    const ratio = area.width / area.height;
+    // 紙の上の SVG は範囲と同じ比になる。viewBox はその中央に収まるので、見える高さは次のようになる
+    const visibleHeight = Math.max(height, width / ratio);
+    const zoom = visibleHeight / (area.height * this.#view.scale);
+    const left = (width - visibleHeight * ratio) / 2 - x * zoom;
+    const top = (height - visibleHeight) / 2 - y * zoom;
+    this.#svg.style.setProperty('--ratio', String(ratio));
+    this.#svg.style.setProperty(
+      '--paper-transform',
+      `translate(${left}px, ${top}px) scale(${zoom})`,
+    );
   }
 
   setDoc({ strokes, labels }: Doc) {

@@ -267,7 +267,7 @@ dialog input {
 
 @page {
   size: A4 landscape;
-  margin: 10mm;
+  margin: 0;
 }
 
 @media print {
@@ -288,19 +288,38 @@ dialog input {
   main {
     position: static;
   }
-  /* viewBox が画面と同じ縦横比なので、見えている範囲がそのまま紙に収まる */
   #map {
+    --paper-height: 209mm;
     position: static;
     display: block;
-    /* 縦横の比を画面と同じに保ったまま紙に収める。比がずれると見えない範囲まで出てしまう */
-    width: min(100%, calc(185mm * var(--ratio)));
+    /* 印刷する範囲（--ratio）の比のまま、紙に入る一番大きいサイズにする */
+    width: min(100%, calc(var(--paper-height) * var(--ratio)));
     height: auto;
     aspect-ratio: var(--ratio);
     margin: 0 auto;
     background: none;
   }
+  .paper {
+    transform: var(--paper-transform);
+  }
   .sea {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+
+  /* 紙の上下の中央に置く */
+  @supports not (-webkit-touch-callout: none) {
+    body {
+      display: grid;
+      align-content: center;
+      height: 209mm;
+      overflow: hidden;
+    }
+  }
+  /* iPad の Safari は余白を自動で付けるので、2ページ目に送られないよう小さめにする */
+  @supports (-webkit-touch-callout: none) {
+    #map {
+      --paper-height: 180mm;
+    }
   }
 }
