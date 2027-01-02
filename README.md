@@ -10,7 +10,8 @@ GitHub Pages を有効にすると、`main` が更新されるたびに自動で
 
 - かいた内容は、使っているブラウザに自動で保存されます。「保存・開く」を使うと、名前を付けて何枚でも保存し、後から開けます（ブラウザの空きがある限り）。
 - **残しておきたい地図は印刷してください。** ブラウザの履歴やデータを消すと、地図も消えます。iPad の Safari は、アプリを開かずに Safari を7日ほど使うと、保存した地図を自動で消すことがあります。授業の間が空くときは特に注意してください。
-- 対象は iPad の Safari、Chromebook の Chrome、Windows の Edge と Chrome の現行版です。
+- スマートフォンの縦向き・横向きでも使えます。
+- 対象は iPad と iPhone の Safari、Android の Chrome、Chromebook の Chrome、Windows の Edge と Chrome の現行版です。
 
 ## 開発
 
