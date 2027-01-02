@@ -837,3 +837,81 @@ test('指を離した知らせが届かないことがあっても、次のタ�
   await touch(page, [500, 300], [500, 300]);
   await expect(page.locator('#name-dialog')).toBeVisible();
 });
+
+for (const [screen, width, height, minWidth, minHeight] of [
+  ['小さいスマートフォンの縦', 320, 568, 320, 280],
+  ['スマートフォンの縦', 390, 664, 390, 380],
+  ['スマートフォンの横', 750, 342, 420, 340],
+  ['小さいスマートフォンの横', 568, 320, 340, 318],
+  ['高さがとても低いスマートフォンの横', 740, 280, 420, 278],
+] as const) {
+  test.describe(screen, () => {
+    test.use({ viewport: { width, height }, isMobile: true });
+
+    // 最初に表示される前に送ったタッチは、ずれた位置に届く
+    test.beforeEach(({ page }) =>
+      page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))),
+    );
+
+    test('地図が広く見え、どのボタンにも48px以上の大きさで届く', async ({ page }) => {
+      const map = (await page.locator('#map').boundingBox())!;
+      expect(map.width).toBeGreaterThanOrEqual(minWidth);
+      expect(map.height).toBeGreaterThanOrEqual(minHeight);
+      for (const button of await page.locator('.bar button').all()) {
+        await button.scrollIntoViewIfNeeded();
+        await expect(button).toBeInViewport({ ratio: 0.99 });
+        const box = (await button.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(48);
+        expect(box.height).toBeGreaterThanOrEqual(48);
+        // 文字がボタンからはみ出さない
+        expect(await button.evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+
+    test('どの画面も、はみ出さずに最後まで見られる', async ({ page }) => {
+      await writeName(page, [mapX(width), height / 2], '日本');
+      await saveAs(page, 'あ'.repeat(20));
+      for (const id of ['saved', 'name', 'color', 'settings', 'clear', 'ask']) {
+        const box = await page.locator(`#${id}-dialog`).evaluate((d: HTMLDialogElement) => {
+          if (!d.open) d.showModal();
+          const { left, right, top, bottom } = d.getBoundingClientRect();
+          const fits = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+          const result = { fits, sideways: d.scrollWidth > d.clientWidth };
+          if (d.id !== 'saved-dialog') d.close();
+          return result;
+        });
+        expect(box, id).toEqual({ fits: true, sideways: false });
+      }
+      const name = (await page.locator('#saved-list strong').boundingBox())!;
+      expect(name.width).toBeGreaterThan(90);
+    });
+
+    test('指で線を引き、名前を書き、1ページに印刷できる', async ({ page }) => {
+      const x = mapX(width);
+      await touch(page, [x - 60, height / 2], [x + 60, height / 2 + 20]);
+      await expect(strokes(page)).toHaveCount(1);
+      await page.getByRole('button', { name: '名前を書く' }).tap();
+      await page.touchscreen.tap(x, height / 2 - 30);
+      await page.getByRole('textbox', { name: '国の名前' }).fill('日本');
+      await page.getByRole('button', { name: 'できた' }).tap();
+      await expect(labels(page)).toHaveText(['日本']);
+      const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+      expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+    });
+  });
+}
+
+/** 地図の中にある横の位置。横向きではボタンが左右に分かれる */
+function mapX(width: number) {
+  return width / 2 - (width > 500 ? 10 : 0);
+}
+
+test('タブレットとパソコンでは、ボタンを上下に並べる', async ({ page }) => {
+  for (const [width, height] of [[1180, 820], [820, 1180], [1366, 600]] as const) {
+    await page.setViewportSize({ width, height });
+    const box = (await page.locator('#map').boundingBox())!;
+    expect([box.x, box.width]).toEqual([0, width]);
+    await expect(page.getByRole('button', { name: '地図を動かす' })).toHaveCSS('flex-direction', 'row');
+  }
+});
