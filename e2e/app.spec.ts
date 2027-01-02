@@ -887,6 +887,28 @@ for (const [screen, width, height, minWidth, minHeight] of [
       expect(name.width).toBeGreaterThan(90);
     });
 
+    test('長いお知らせが出ても、「とじる」の文字が1行で読める', async ({ page }) => {
+      await page.evaluate(() => {
+        Storage.prototype.setItem = () => {
+          throw new DOMException('full', 'QuotaExceededError');
+        };
+      });
+      const x = mapX(width);
+      await touch(page, [x - 60, height / 2], [x + 60, height / 2 + 20]);
+      const close = page.locator('#notice button');
+      await expect(close).toBeVisible();
+      await close.scrollIntoViewIfNeeded();
+      await expect(close).toBeInViewport({ ratio: 0.99 });
+      const lines = await close.evaluate((b) => {
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      });
+      expect(lines).toBe(1);
+      await close.tap();
+      await expect(page.locator('#notice')).toBeHidden();
+    });
+
     test('指で線を引き、名前を書き、1ページに印刷できる', async ({ page }) => {
       const x = mapX(width);
       await touch(page, [x - 60, height / 2], [x + 60, height / 2 + 20]);
@@ -914,4 +936,21 @@ test('タブレットとパソコンでは、ボタンを上下に並べる', as
     expect([box.x, box.width]).toEqual([0, width]);
     await expect(page.getByRole('button', { name: '地図を動かす' })).toHaveCSS('flex-direction', 'row');
   }
+});
+
+test.describe('パソコンの細いウィンドウ', () => {
+  test.use({ viewport: { width: 560, height: 700 }, hasTouch: false });
+
+  test('マウスでは横に動かせないので、地域のボタンを折り返してすべて見せる', async ({ page }) => {
+    for (const width of [700, 560, 400]) {
+      await page.setViewportSize({ width, height: 700 });
+      const row = (await page.locator('#places .group').first().boundingBox())!;
+      for (const button of await page.locator('[data-region]').all()) {
+        const box = (await button.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(row.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(Math.min(width, row.x + row.width));
+      }
+      expect((await page.locator('#map').boundingBox())!.height).toBeGreaterThan(350);
+    }
+  });
 });
